@@ -93,6 +93,24 @@ def test_zai_emits_cached_input_without_cache_write_tiers() -> None:
     assert set(quantities) == {"input_token", "output_token", "cache_read_token"}
 
 
+@pytest.mark.parametrize("strategy", [OpenAIPricingStrategyV2(), ZaiPricingStrategyV2()])
+def test_cached_input_is_never_subtracted_at_pricing(
+    strategy: ProviderPricingStrategyV2,
+) -> None:
+    """input_tokens arrives already uncached (wire contract), so pricing must not
+    subtract cache reads again: a sender that follows the contract would be
+    under-billed. 100 fresh plus 900 cached prompt tokens price as such.
+    """
+    quantities = strategy.quantities(
+        {"input_token": 100, "output_token": 0, "cache_read_token": 900},
+        0,
+        {},
+        reasoning_rate_available=False,
+    )
+    assert quantities["input_token"] == Decimal(100)
+    assert quantities["cache_read_token"] == Decimal(900)
+
+
 def test_generic_is_token_linear_over_five_units() -> None:
     strategy = GenericPricingStrategyV2()
     assert strategy.provider == "generic"

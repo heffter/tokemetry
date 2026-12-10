@@ -326,6 +326,17 @@ class TestJsonSchema:
             "source",
         }
 
+    def test_schema_states_input_excludes_cache_reads(self) -> None:
+        """The counters are priced separately, so input must exclude cache reads.
+
+        OpenAI-format providers count cached tokens inside the prompt; a sender
+        that forwards that count bills cached tokens twice. The published schema
+        is where client authors learn the rule.
+        """
+        props = usage_event_json_schema()["properties"]
+        assert "excluding cache reads" in props["input_tokens"]["description"]
+        assert "not part of input_tokens" in props["cache_read_tokens"]["description"]
+
     def test_schema_has_no_content_fields(self) -> None:
         """FR-EVENT-021: no content-like field may exist in the wire schema."""
         forbidden = ("prompt", "completion", "content", "arguments", "snippet")

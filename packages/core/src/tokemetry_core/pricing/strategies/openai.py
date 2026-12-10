@@ -1,7 +1,9 @@
 """OpenAI v2 pricing strategy (FR-DIM-006, FR-PRICE-011).
 
-OpenAI reports cached input tokens, which the collector normalizes onto the
-``cache_read_token`` counter; OpenAI has no cache-write TTL tiers, so the
+OpenAI reports cached input tokens inside its prompt count. The wire contract
+(``UsageEventV2.input_tokens``) requires the sender to move them onto the
+``cache_read_token`` counter, so ``input_tokens`` arrives uncached and nothing
+is subtracted here. OpenAI has no cache-write TTL tiers, so the
 Anthropic 5m/1h cache-write units are deliberately not emitted (a single
 cache-write concept must not be misrepresented as TTL categories, FR-DIM-006).
 Reasoning tokens are priced as output unless a separate ``reasoning_token`` rate

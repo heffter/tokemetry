@@ -27,7 +27,10 @@ provider transcripts carry no cost figures.
    price)` is the dot product of token counts and row rates, quantized to
    micro-USD. The Anthropic formula (uncached input, 5m/1h cache writes,
    cache reads, output) holds because `UsageEvent.input_tokens` is the
-   uncached input count and the multipliers are baked into the row.
+   uncached input count and the multipliers are baked into the row. The
+   same rule holds for every provider: the v2 wire contract makes the
+   sender move cached tokens out of `input_tokens` (OpenAI-format providers
+   count them inside the prompt), and no strategy subtracts them again.
 
 ## Defaults
 

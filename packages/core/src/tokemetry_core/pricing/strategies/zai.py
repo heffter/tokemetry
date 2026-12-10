@@ -1,7 +1,9 @@
 """Z.ai (GLM) v2 pricing strategy (FR-PRICE-012).
 
-Z.ai's GLM models price cached input tokens (normalized onto the
-``cache_read_token`` counter) distinctly from fresh input; there are no
+Z.ai's GLM models price cached input tokens distinctly from fresh input. Z.ai
+counts them inside the prompt; the wire contract (``UsageEventV2.input_tokens``)
+requires the sender to move them onto the ``cache_read_token`` counter, so
+nothing is subtracted here. There are no
 Anthropic-style cache-write TTL tiers, so those units are not emitted. GLM bills
 reasoning tokens as output unless a dedicated ``reasoning_token`` rate is
 configured (``SEPARATE_IF_RATED``), matching the provider's documented behavior.

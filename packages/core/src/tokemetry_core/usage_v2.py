@@ -33,6 +33,20 @@ from tokemetry_core.units import validate_billable_units
 SCHEMA_VERSION = 2
 
 
+#: Wire rule for input. Every counter is priced at its own rate, so a
+#: token must appear in exactly one of them. Anthropic already reports input
+#: this way; OpenAI-format providers (OpenAI, Z.ai, Bedrock, Gemini) count
+#: cached tokens inside the prompt, and the sender must subtract them.
+_INPUT_TOKENS_DESCRIPTION = (
+    "Input tokens excluding cache reads and cache writes. Each counter is priced "
+    "separately, so for providers that report cached tokens inside the prompt "
+    "count (OpenAI-format), send prompt tokens minus cached tokens."
+)
+_CACHE_READ_DESCRIPTION = (
+    "Input tokens served from the prompt cache. These are not part of input_tokens."
+)
+
+
 class EventKind(enum.StrEnum):
     """What a v2 event record represents (FR-EVENT-003).
 
@@ -142,9 +156,9 @@ class UsageEventV2(_FrozenModel):
     agent_id: str | None = None
     environment: str | None = None
 
-    input_tokens: int = Field(ge=0, default=0)
+    input_tokens: int = Field(ge=0, default=0, description=_INPUT_TOKENS_DESCRIPTION)
     output_tokens: int = Field(ge=0, default=0)
-    cache_read_tokens: int = Field(ge=0, default=0)
+    cache_read_tokens: int = Field(ge=0, default=0, description=_CACHE_READ_DESCRIPTION)
     cache_write_short_tokens: int = Field(ge=0, default=0)
     cache_write_long_tokens: int = Field(ge=0, default=0)
     reasoning_tokens: int = Field(ge=0, default=0)
@@ -178,9 +192,7 @@ class UsageEventV2(_FrozenModel):
 
     @field_validator("billable_units")
     @classmethod
-    def _validate_billable_units(
-        cls, value: dict[str, float] | None
-    ) -> dict[str, float] | None:
+    def _validate_billable_units(cls, value: dict[str, float] | None) -> dict[str, float] | None:
         """Non-token billable units only; token counters live on the event."""
         if value is None:
             return None

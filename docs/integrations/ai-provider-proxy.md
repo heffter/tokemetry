@@ -42,9 +42,9 @@ namespaced key (see [Extension metadata](#extension-metadata)).
 | `tsStarted` | `ts_started` | Required, RFC 3339, tz-aware (FR-EVENT-013). |
 | `tsFirstToken` | `ts_first_token` | First streamed token, tz-aware. |
 | `tsCompleted` | `ts_completed` | Terminal timestamp, tz-aware. |
-| `inputTokens` | `input_tokens` | Six counters; all non-negative, default 0. |
+| `inputTokens` | `input_tokens` | Six counters; all non-negative, default 0. Input excludes cache reads: aipp subtracts `cacheReadTokens` for every provider except Anthropic, whose count is already uncached. |
 | `outputTokens` | `output_tokens` | Visible output only. |
-| `cacheReadTokens` | `cache_read_tokens` | |
+| `cacheReadTokens` | `cache_read_tokens` | Not part of `input_tokens`. |
 | `cacheWriteShortTokens` | `cache_write_short_tokens` | |
 | `cacheWriteLongTokens` | `cache_write_long_tokens` | |
 | `reasoningTokens` | `reasoning_tokens` | Kept apart from output (FR-EVENT-015). |

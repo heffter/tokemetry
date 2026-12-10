@@ -3626,6 +3626,7 @@ export interface components {
             } | null;
             /**
              * Cache Read Tokens
+             * @description Input tokens served from the prompt cache. These are not part of input_tokens.
              * @default 0
              */
             cache_read_tokens: number;
@@ -3663,6 +3664,7 @@ export interface components {
             http_status: number | null;
             /**
              * Input Tokens
+             * @description Input tokens excluding cache reads and cache writes. Each counter is priced separately, so for providers that report cached tokens inside the prompt count (OpenAI-format), send prompt tokens minus cached tokens.
              * @default 0
              */
             input_tokens: number;

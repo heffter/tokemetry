@@ -2219,7 +2219,14 @@ class UsageEventV2(BaseModel):
     billable_units: Annotated[
         dict[str, float] | None, Field(title='Billable Units')
     ] = None
-    cache_read_tokens: Annotated[int | None, Field(ge=0, title='Cache Read Tokens')] = 0
+    cache_read_tokens: Annotated[
+        int | None,
+        Field(
+            description='Input tokens served from the prompt cache. These are not part of input_tokens.',
+            ge=0,
+            title='Cache Read Tokens',
+        ),
+    ] = 0
     cache_write_long_tokens: Annotated[
         int | None, Field(ge=0, title='Cache Write Long Tokens')
     ] = 0
@@ -2233,7 +2240,14 @@ class UsageEventV2(BaseModel):
     extra: Annotated[dict[str, Any] | None, Field(title='Extra')] = None
     finality: Finality
     http_status: Annotated[int | None, Field(title='Http Status')] = None
-    input_tokens: Annotated[int | None, Field(ge=0, title='Input Tokens')] = 0
+    input_tokens: Annotated[
+        int | None,
+        Field(
+            description='Input tokens excluding cache reads and cache writes. Each counter is priced separately, so for providers that report cached tokens inside the prompt count (OpenAI-format), send prompt tokens minus cached tokens.',
+            ge=0,
+            title='Input Tokens',
+        ),
+    ] = 0
     latency_ms: Annotated[LatencyMs | None, Field(title='Latency Ms')] = None
     logical_request_id: Annotated[str | None, Field(title='Logical Request Id')] = None
     machine: Annotated[str | None, Field(title='Machine')] = None

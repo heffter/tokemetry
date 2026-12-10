@@ -5632,6 +5632,7 @@
           },
           "cache_read_tokens": {
             "default": 0,
+            "description": "Input tokens served from the prompt cache. These are not part of input_tokens.",
             "minimum": 0,
             "title": "Cache Read Tokens",
             "type": "integer"
@@ -5697,6 +5698,7 @@
           },
           "input_tokens": {
             "default": 0,
+            "description": "Input tokens excluding cache reads and cache writes. Each counter is priced separately, so for providers that report cached tokens inside the prompt count (OpenAI-format), send prompt tokens minus cached tokens.",
             "minimum": 0,
             "title": "Input Tokens",
             "type": "integer"
