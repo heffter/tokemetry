@@ -131,7 +131,7 @@ Prices reach `rate_cards` through a reviewable import, never a silent rewrite
   transforms the LiteLLM database (USD per token, matching the `rate_cards`
   grain) into rows, emitting only the token unit types each provider's v2
   strategy bills. `curated.curated_rate_cards` holds hand-verified `official`
-  rows (Z.ai, which LiteLLM lacks) at a higher `priority` so they win at the
+  rows (Z.ai and Amazon Ergo on Bedrock, which LiteLLM lacks) at a higher `priority` so they win at the
   same grain (FR-PRICE-021).
 - **Diff/apply** (`services/pricing_import.py`): `compute_import_diff` classifies
   each incoming row against the stored open card on its grain as

@@ -68,7 +68,8 @@ def import_rate_cards_from_data(
     """Build the v2 rate-card import set: LiteLLM rows plus curated official rows.
 
     LiteLLM covers Anthropic and OpenAI; the curated official source supplies
-    Z.ai (a LiteLLM gap) and any hand-verified overrides at a higher priority.
+    Z.ai and Amazon Ergo on Bedrock (LiteLLM gaps) and any hand-verified
+    overrides at a higher priority.
     """
     rows = rate_cards_from_litellm(data, effective_from, verified_at)
     rows.extend(curated_rate_cards(effective_from, verified_at))

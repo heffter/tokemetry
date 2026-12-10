@@ -83,8 +83,8 @@ usage whose source keeps the default (a v1 collector on a Max machine).
 
 Prices reach `rate_cards` through a reviewable import, never a silent rewrite
 (D-015, FR-PRICE-015/016). Sources (`tokemetry_core.pricing.sources`) transform
-the LiteLLM database (anthropic/openai) and a curated official set (Z.ai, plus
-overrides) into rows. `compute_import_diff` classifies each row against the
+the LiteLLM database (anthropic/openai) and a curated official set (Z.ai, Amazon
+Ergo on Bedrock, plus overrides) into rows. `compute_import_diff` classifies each row against the
 stored open card as new/superseded/unchanged/conflict and returns a sha256
 `digest` without persisting; `apply_import` recomputes the diff, requires the
 caller's digest to match (a change since the dry run is rejected), then closes

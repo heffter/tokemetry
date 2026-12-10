@@ -45,9 +45,7 @@ _FIXTURE: dict[str, Any] = {
 
 
 def _price(rows: list[RateCardRow], model: str, unit_type: str) -> Decimal:
-    return next(
-        r.unit_price for r in rows if r.native_model == model and r.unit_type == unit_type
-    )
+    return next(r.unit_price for r in rows if r.native_model == model and r.unit_type == unit_type)
 
 
 def _units(rows: list[RateCardRow], model: str) -> set[str]:
@@ -57,8 +55,11 @@ def _units(rows: list[RateCardRow], model: str) -> set[str]:
 def test_anthropic_emits_five_units_with_cache_and_fallbacks() -> None:
     rows = rate_cards_from_litellm(_FIXTURE, _EFFECTIVE, _VERIFIED)
     assert _units(rows, "claude-opus-4-5") == {
-        "input_token", "output_token", "cache_read_token",
-        "cache_write_short_token", "cache_write_long_token",
+        "input_token",
+        "output_token",
+        "cache_read_token",
+        "cache_write_short_token",
+        "cache_write_long_token",
     }
     assert _price(rows, "claude-opus-4-5", "input_token") == Decimal("0.000005")
     assert _price(rows, "claude-opus-4-5", "cache_read_token") == Decimal("0.0000005")
@@ -101,7 +102,26 @@ def test_zai_is_absent_from_litellm() -> None:
 
 def test_curated_supplies_zai_official_rows_at_higher_priority() -> None:
     rows = curated_rate_cards(_EFFECTIVE, _VERIFIED)
-    assert {r.provider for r in rows} == {"zai"}
+    assert {r.provider for r in rows} == {"zai", "bedrock"}
     assert all(r.source == "official" and r.priority == OFFICIAL_PRIORITY for r in rows)
     assert _units(rows, "glm-4.6") == {"input_token", "output_token", "cache_read_token"}
     assert _price(rows, "glm-4.6", "input_token") == Decimal("0.0000006")
+
+
+def test_curated_supplies_amazon_ergo_on_bedrock() -> None:
+    """Ergo is reached only through Bedrock inference profiles (model card).
+
+    Per 1M tokens: US $1.10 in, $3.30 out, $0.033 cache read; global $1.00,
+    $3.00, $0.03. Bedrock's OpenAI-compatible API reports no cache writes, so
+    no cache-write unit is priced.
+    """
+    rows = curated_rate_cards(_EFFECTIVE, _VERIFIED)
+    for model in ("us.amazon.ergo-1.0", "global.amazon.ergo-1.0"):
+        assert _units(rows, model) == {"input_token", "output_token", "cache_read_token"}
+        assert {r.provider for r in rows if r.native_model == model} == {"bedrock"}
+    assert _price(rows, "us.amazon.ergo-1.0", "input_token") == Decimal("0.0000011")
+    assert _price(rows, "us.amazon.ergo-1.0", "output_token") == Decimal("0.0000033")
+    assert _price(rows, "us.amazon.ergo-1.0", "cache_read_token") == Decimal("0.000000033")
+    assert _price(rows, "global.amazon.ergo-1.0", "input_token") == Decimal("0.000001")
+    assert _price(rows, "global.amazon.ergo-1.0", "output_token") == Decimal("0.000003")
+    assert _price(rows, "global.amazon.ergo-1.0", "cache_read_token") == Decimal("0.00000003")
