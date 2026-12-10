@@ -63,6 +63,7 @@ async def live_overview_endpoint(
             )
             for item in overview.today_by_model
         ],
+        unknown_usage_calls_today=overview.unknown_usage_calls_today,
     )
 
 

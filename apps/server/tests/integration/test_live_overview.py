@@ -109,3 +109,36 @@ async def test_reset_before_exhaustion_leaves_prediction_none(
     overview = await build_live_overview(async_session, QueryFilters(), _NOW)
     (limit,) = overview.provider_limits
     assert limit.predicted_exhaustion_at is None
+
+
+def _uncertain(
+    event_id: str, provider: str, ts: datetime, flag: object = True
+) -> models.UsageEventV2:
+    """A gateway event whose usage the gateway could not observe (aipp Task 32)."""
+    event = _event(event_id, provider, "glm-5.2", ts, output=0)
+    event.provenance = "local_estimate"
+    event.extra = {"gateway": {"usage_uncertain": flag, "usage_provenance": "uncertain"}}
+    return event
+
+
+async def test_counts_calls_with_unknown_usage_today(async_session: AsyncSession) -> None:
+    await _seed(async_session)
+    recent = _NOW - timedelta(minutes=5)
+    async_session.add(_uncertain("u1", "zai", recent))
+    async_session.add(_uncertain("u2", "openai", recent))
+    # Explicitly not uncertain, and yesterday's: neither counts.
+    async_session.add(_uncertain("u3", "zai", recent, flag=False))
+    async_session.add(_uncertain("u4", "zai", _NOW - timedelta(days=1)))
+    await async_session.commit()
+
+    overview = await build_live_overview(async_session, QueryFilters(), _NOW)
+    assert overview.unknown_usage_calls_today == 2
+
+    scoped = await build_live_overview(async_session, QueryFilters(provider="zai"), _NOW)
+    assert scoped.unknown_usage_calls_today == 1
+
+
+async def test_no_unknown_usage_is_zero(async_session: AsyncSession) -> None:
+    await _seed(async_session)
+    overview = await build_live_overview(async_session, QueryFilters(), _NOW)
+    assert overview.unknown_usage_calls_today == 0

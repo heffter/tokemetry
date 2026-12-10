@@ -43,6 +43,7 @@ import type { CostResponse, Limit, StreamMessage } from '@/api/types';
 import type { SummaryNow } from '@/api/types';
 import type { LiveOverviewResponse, ProviderLimitLive } from '@/api/client';
 import { limitLabel, summarizeLiveOverview } from '@/lib/liveOverview';
+import { unknownUsageNote, withUnknownUsage } from '@/lib/unknownUsage';
 
 interface FeedRow {
   id: number;
@@ -200,7 +201,18 @@ const todayCoverage = computed(() =>
   pricedCoverage(summary.value?.today.by_model ?? [])
 );
 
+// Gateway calls with unknown usage price to $0, so say the cost is understated.
+// When they are today's only calls, "no usage yet" would be false: show just
+// the notice.
 const todayCostSub = computed(() => {
+  const unknown = liveOverview.value?.unknown_usage_calls_today;
+  if (todayCoverage.value.totalTokens === 0) {
+    return unknownUsageNote(unknown) ?? todayCostBaseSub.value;
+  }
+  return withUnknownUsage(todayCostBaseSub.value, unknown);
+});
+
+const todayCostBaseSub = computed(() => {
   const cov = todayCoverage.value;
   if (cov.totalTokens === 0) return 'no usage yet today';
   if (costIsTrustworthy(cov)) {

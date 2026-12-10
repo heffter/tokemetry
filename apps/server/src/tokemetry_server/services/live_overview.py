@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tokemetry_server.db import models
 from tokemetry_server.services import analytics
-from tokemetry_server.services.queries_v2 import grouped_usage
+from tokemetry_server.services.queries_v2 import count_unknown_usage, grouped_usage
 from tokemetry_server.services.query_framework import QueryFilters
 
 #: Trailing window for the live burn-rate estimate.
@@ -56,6 +56,9 @@ class LiveOverview:
     burn_rate_per_min: float
     provider_limits: list[ProviderLimitLive]
     today_by_model: list[ModelUsageLive]
+    #: Today's calls whose usage the gateway could not observe; their cost is
+    #: missing from the totals (aipp Task 32).
+    unknown_usage_calls_today: int = 0
 
 
 async def _filtered_burn_rate(
@@ -125,9 +128,12 @@ async def build_live_overview(
         reverse=True,
     )
 
+    unknown = await count_unknown_usage(session, today_start, now, filters)
+
     return LiveOverview(
         now=now,
         burn_rate_per_min=burn,
         provider_limits=provider_limits,
         today_by_model=today_by_model,
+        unknown_usage_calls_today=unknown,
     )

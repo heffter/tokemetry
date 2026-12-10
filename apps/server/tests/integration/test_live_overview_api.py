@@ -64,3 +64,32 @@ def test_live_overview_honors_provider_filter(
 
 def test_live_overview_requires_auth(client: TestClient) -> None:
     assert client.get(_URL).status_code == 401
+
+
+def test_live_overview_counts_unknown_usage_on_each_engine(
+    dual_engine_client: TestClient, auth: dict[str, str]
+) -> None:
+    """A gateway event flagged usage_uncertain is counted (SQLite and Postgres).
+
+    Goes through real ingest, so the ``gateway`` extra namespace must survive
+    the privacy filter, and the JSON-path query must work on both dialects.
+    """
+    ts = datetime.now(UTC).isoformat()
+    flagged = _event("zai:u1", "zai", "glm-5.2", ts, 0)
+    flagged["extra"] = {
+        "gateway": {"usage_uncertain": True, "usage_provenance": "uncertain"}
+    }
+    plain = _event("zai:p1", "zai", "glm-5.2", ts, 40)
+    plain["extra"] = {"gateway": {"usage_uncertain": False}}
+    response = dual_engine_client.post(
+        "/api/v2/ingest/events",
+        json={"schema_version": 2, "events": [flagged, plain]},
+        headers=auth,
+    )
+    assert response.status_code == 200, response.text
+    body = dual_engine_client.get(_URL, headers=auth).json()
+    assert body["unknown_usage_calls_today"] == 1
+    other = dual_engine_client.get(
+        _URL, params={"provider": "openai"}, headers=auth
+    ).json()
+    assert other["unknown_usage_calls_today"] == 0

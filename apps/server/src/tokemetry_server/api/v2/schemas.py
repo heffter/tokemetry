@@ -841,6 +841,8 @@ class LiveOverviewResponse(BaseModel):
     burn_rate_per_min: float
     provider_limits: list[ProviderLimitLiveOut]
     today_by_model: list[ModelUsageLiveOut]
+    #: Calls today whose usage the gateway could not observe (priced as $0).
+    unknown_usage_calls_today: int = 0
 
 
 class AuditEntryOut(BaseModel):

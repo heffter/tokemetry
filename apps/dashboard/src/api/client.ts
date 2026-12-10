@@ -105,6 +105,9 @@ export interface LiveOverviewResponse {
   burn_rate_per_min: number;
   provider_limits: ProviderLimitLive[];
   today_by_model: ModelUsageLive[];
+  // Calls today whose usage the gateway could not observe (priced as $0).
+  // Absent from servers that predate the field.
+  unknown_usage_calls_today?: number;
 }
 
 // Filters accepted by the live-overview endpoint (a subset of the uniform v2

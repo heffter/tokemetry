@@ -136,6 +136,31 @@ def _apply_ledger_filters(
     return statement
 
 
+async def count_unknown_usage(
+    session: AsyncSession,
+    start: datetime,
+    end: datetime,
+    filters: QueryFilters,
+) -> int:
+    """Count final attempts whose usage the reporting gateway could not observe.
+
+    The gateway (aiproviderproxy) flags such events with
+    ``extra.gateway.usage_uncertain = true`` and reports zero tokens, because
+    the wire has no "unknown" value. They price to $0, so totals over the range
+    understate spend by an unknown amount; this count lets a view say so. A
+    collector record for the same event replaces the row, and the flag with it.
+    """
+    event = models.UsageEventV2
+    flag = event.extra["gateway"]["usage_uncertain"].as_boolean()
+    statement = select(func.count()).select_from(event).where(
+        event.event_kind == "attempt", event.finality == "final",
+        event.ts_started >= start, event.ts_started <= end,
+        flag.is_(True),
+    )
+    statement = _apply_ledger_filters(statement, filters)
+    return int((await session.execute(statement)).scalar_one())
+
+
 async def grouped_usage(
     session: AsyncSession,
     dimension: str,
