@@ -97,6 +97,9 @@ markers = [
 filterwarnings = [
   # Third-party deprecation from Starlette's TestClient httpx integration.
   "ignore:Using `httpx` with `starlette.testclient`",
+  # Same TestClient, under anyio >= 4.16 (upgraded for CVE-2026-63374): Starlette
+  # still imports the deprecated anyio.abc.BlockingPortal alias.
+  "ignore:The anyio.abc.BlockingPortal alias is deprecated",
 ]
 
 [tool.coverage.run]
