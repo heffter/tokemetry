@@ -1,6 +1,78 @@
 {
   "components": {
     "schemas": {
+      "AgentNodeOut": {
+        "additionalProperties": false,
+        "description": "One agent in a session's hierarchy (Task 75, FR-TRACE-009).",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "attempt_count": {
+            "title": "Attempt Count",
+            "type": "integer"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "parent_agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Agent Id"
+          }
+        },
+        "required": [
+          "agent_id",
+          "parent_agent_id",
+          "depth",
+          "attempt_count"
+        ],
+        "title": "AgentNodeOut",
+        "type": "object"
+      },
+      "AlertConfigIn": {
+        "additionalProperties": false,
+        "description": "An alert rule's config object: dimension filters and window settings.\n\n``window_minutes`` and ``min_samples`` tune the sliding-window reliability\nkinds (``failure_rate``, ``latency_p95``, ``fallback_rate``); other kinds\nignore them. Both are optional and fall back to per-kind defaults.",
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/AlertFiltersIn"
+          },
+          "min_samples": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Samples"
+          },
+          "window_minutes": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Minutes"
+          }
+        },
+        "title": "AlertConfigIn",
+        "type": "object"
+      },
       "AlertEventOut": {
         "description": "A fired alert instance.",
         "properties": {
@@ -51,6 +123,49 @@
         "title": "AlertEventOut",
         "type": "object"
       },
+      "AlertFiltersIn": {
+        "additionalProperties": false,
+        "description": "Optional dimension filters scoping a rule's evaluation (Task 68.1).\n\nEach list is a set of allowed values for that dimension; an absent or empty\nlist leaves the dimension unscoped. Unknown keys are rejected.",
+        "properties": {
+          "environment": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Environment",
+            "type": "array"
+          },
+          "model": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Model",
+            "type": "array"
+          },
+          "project": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Project",
+            "type": "array"
+          },
+          "provider": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Provider",
+            "type": "array"
+          },
+          "source": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source",
+            "type": "array"
+          }
+        },
+        "title": "AlertFiltersIn",
+        "type": "object"
+      },
       "AlertRuleIn": {
         "additionalProperties": false,
         "description": "Create/update payload for an alert rule.",
@@ -63,9 +178,7 @@
             "type": "array"
           },
           "config": {
-            "additionalProperties": true,
-            "title": "Config",
-            "type": "object"
+            "$ref": "#/components/schemas/AlertConfigIn"
           },
           "cooldown_seconds": {
             "default": 3600,
@@ -388,6 +501,17 @@
         "additionalProperties": false,
         "description": "One final attempt event with lifecycle and usage fields (FR-QUERY-002).",
         "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
           "cache_read_tokens": {
             "title": "Cache Read Tokens",
             "type": "integer"
@@ -450,6 +574,17 @@
             "title": "Output Tokens",
             "type": "integer"
           },
+          "parent_span_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Span Id"
+          },
           "provider": {
             "title": "Provider",
             "type": "string"
@@ -495,9 +630,31 @@
             "title": "Source",
             "type": "string"
           },
+          "span_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Id"
+          },
           "success": {
             "title": "Success",
             "type": "boolean"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
           },
           "ts_completed": {
             "anyOf": [
@@ -534,7 +691,11 @@
           "cache_write_short_tokens",
           "cache_write_long_tokens",
           "reasoning_tokens",
-          "cost_usd"
+          "cost_usd",
+          "trace_id",
+          "span_id",
+          "parent_span_id",
+          "agent_id"
         ],
         "title": "AttemptOut",
         "type": "object"
@@ -566,6 +727,73 @@
           "attempts"
         ],
         "title": "AttemptsResponse",
+        "type": "object"
+      },
+      "AuditEntryOut": {
+        "additionalProperties": false,
+        "description": "One append-only audit entry for review (Task 70.4).",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "ts": {
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ts",
+          "actor",
+          "action",
+          "subject",
+          "detail",
+          "request_id"
+        ],
+        "title": "AuditEntryOut",
         "type": "object"
       },
       "BlockOut": {
@@ -644,6 +872,34 @@
           "aggregates"
         ],
         "title": "BootstrapIngest",
+        "type": "object"
+      },
+      "CacheSavingsResponse": {
+        "additionalProperties": false,
+        "description": "Authoritative cache-read savings over a range (Task 74, Gap 2).",
+        "properties": {
+          "cache_savings_usd": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Cache Savings Usd",
+            "type": "string"
+          },
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cache_savings_usd",
+          "date_from",
+          "date_to"
+        ],
+        "title": "CacheSavingsResponse",
         "type": "object"
       },
       "ChannelConfigIn": {
@@ -1068,6 +1324,142 @@
         "title": "DataQualityResponse",
         "type": "object"
       },
+      "DeletionCriteriaBody": {
+        "additionalProperties": false,
+        "description": "Targeted deletion criteria; any combination narrows the match (Task 70.3).",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "machine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machine"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "title": "DeletionCriteriaBody",
+        "type": "object"
+      },
+      "DeletionRequest": {
+        "additionalProperties": false,
+        "description": "A dry-run or confirm administrative-deletion request.",
+        "properties": {
+          "criteria": {
+            "$ref": "#/components/schemas/DeletionCriteriaBody"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "recompute_rollups": {
+            "default": true,
+            "title": "Recompute Rollups",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "criteria"
+        ],
+        "title": "DeletionRequest",
+        "type": "object"
+      },
+      "DeletionResponse": {
+        "additionalProperties": false,
+        "description": "The dry-run preview or the confirmed deletion outcome.",
+        "properties": {
+          "affected_days": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Days",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "executed": {
+            "title": "Executed",
+            "type": "boolean"
+          },
+          "rollups_recomputed": {
+            "title": "Rollups Recomputed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "executed",
+          "counts",
+          "affected_days",
+          "digest",
+          "rollups_recomputed"
+        ],
+        "title": "DeletionResponse",
+        "type": "object"
+      },
       "DimensionRowOut": {
         "description": "Per-project or per-machine optimization rollup.",
         "properties": {
@@ -1191,6 +1583,87 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeatmapCalendarCell": {
+        "additionalProperties": false,
+        "description": "One day's token total for the contribution calendar.",
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "value"
+        ],
+        "title": "HeatmapCalendarCell",
+        "type": "object"
+      },
+      "HeatmapMetadata": {
+        "additionalProperties": false,
+        "description": "Heatmap range and applied-filter metadata.",
+        "properties": {
+          "applied_filters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Applied Filters",
+            "type": "object"
+          },
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_tokens",
+          "date_from",
+          "date_to",
+          "applied_filters"
+        ],
+        "title": "HeatmapMetadata",
+        "type": "object"
+      },
+      "HeatmapPunchCell": {
+        "additionalProperties": false,
+        "description": "One weekday-by-hour heatmap cell (Task 74).",
+        "properties": {
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "integer"
+          },
+          "weekday": {
+            "title": "Weekday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "weekday",
+          "hour",
+          "value"
+        ],
+        "title": "HeatmapPunchCell",
+        "type": "object"
+      },
       "HeatmapResponse": {
         "description": "Calendar (daily) and punch-card (weekday x hour) usage.",
         "properties": {
@@ -1214,6 +1687,36 @@
           "punch_card"
         ],
         "title": "HeatmapResponse",
+        "type": "object"
+      },
+      "HeatmapV2Response": {
+        "additionalProperties": false,
+        "description": "Provider-neutral activity heatmap (FR-UI-001).",
+        "properties": {
+          "calendar": {
+            "items": {
+              "$ref": "#/components/schemas/HeatmapCalendarCell"
+            },
+            "title": "Calendar",
+            "type": "array"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/HeatmapMetadata"
+          },
+          "punch_card": {
+            "items": {
+              "$ref": "#/components/schemas/HeatmapPunchCell"
+            },
+            "title": "Punch Card",
+            "type": "array"
+          }
+        },
+        "required": [
+          "punch_card",
+          "calendar",
+          "metadata"
+        ],
+        "title": "HeatmapV2Response",
         "type": "object"
       },
       "ImportChangeOut": {
@@ -2012,6 +2515,47 @@
         "title": "LimitsResponse",
         "type": "object"
       },
+      "LiveOverviewResponse": {
+        "additionalProperties": false,
+        "description": "Provider-neutral live overview for the dashboard front page (FR-UI-001).",
+        "properties": {
+          "burn_rate_per_min": {
+            "title": "Burn Rate Per Min",
+            "type": "number"
+          },
+          "now": {
+            "title": "Now",
+            "type": "string"
+          },
+          "provider_limits": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderLimitLiveOut"
+            },
+            "title": "Provider Limits",
+            "type": "array"
+          },
+          "today_by_model": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsageLiveOut"
+            },
+            "title": "Today By Model",
+            "type": "array"
+          },
+          "unknown_usage_calls_today": {
+            "default": 0,
+            "title": "Unknown Usage Calls Today",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "now",
+          "burn_rate_per_min",
+          "provider_limits",
+          "today_by_model"
+        ],
+        "title": "LiveOverviewResponse",
+        "type": "object"
+      },
       "MachineInfo": {
         "additionalProperties": false,
         "description": "Identifying information for the reporting machine.",
@@ -2206,6 +2750,26 @@
           "aliases"
         ],
         "title": "ModelOut",
+        "type": "object"
+      },
+      "ModelUsageLiveOut": {
+        "additionalProperties": false,
+        "description": "Today's token total for one native model.",
+        "properties": {
+          "native_model": {
+            "title": "Native Model",
+            "type": "string"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "native_model",
+          "total_tokens"
+        ],
+        "title": "ModelUsageLiveOut",
         "type": "object"
       },
       "OverviewOut": {
@@ -2519,6 +3083,91 @@
         ],
         "title": "Provenance",
         "type": "string"
+      },
+      "ProviderLimitLiveOut": {
+        "additionalProperties": false,
+        "description": "One provider limit window's live state and exhaustion estimate (Task 73).",
+        "properties": {
+          "limit_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Amount"
+          },
+          "predicted_exhaustion_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Exhaustion At"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "utilization_pct": {
+            "title": "Utilization Pct",
+            "type": "number"
+          },
+          "window_kind": {
+            "title": "Window Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "window_kind",
+          "utilization_pct",
+          "limit_amount",
+          "remaining",
+          "unit",
+          "resets_at",
+          "predicted_exhaustion_at"
+        ],
+        "title": "ProviderLimitLiveOut",
+        "type": "object"
       },
       "ProviderOut": {
         "additionalProperties": false,
@@ -3393,6 +4042,150 @@
         "title": "RequestsResponse",
         "type": "object"
       },
+      "RetentionCategoryConfig": {
+        "additionalProperties": false,
+        "description": "Retention rule for one record category (Task 70.1).\n\n``retention_days`` is a positive whole-day count, or ``null`` for an\nindefinite (never-deleted) category. ``enabled`` gates deletion of the\ncategory independently of the duration.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Days"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "RetentionCategoryConfig",
+        "type": "object"
+      },
+      "RetentionCategoryStatus": {
+        "additionalProperties": false,
+        "description": "One category's policy plus its last retention-worker outcome (Task 70.2).",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_deleted": {
+            "title": "Last Deleted",
+            "type": "integer"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "oldest_retained": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Retained"
+          },
+          "pending_backlog": {
+            "title": "Pending Backlog",
+            "type": "integer"
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Days"
+          },
+          "total_deleted": {
+            "title": "Total Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category",
+          "retention_days",
+          "enabled",
+          "last_run_at",
+          "last_deleted",
+          "total_deleted",
+          "pending_backlog",
+          "oldest_retained"
+        ],
+        "title": "RetentionCategoryStatus",
+        "type": "object"
+      },
+      "RetentionPolicyBody": {
+        "additionalProperties": false,
+        "description": "The full per-category retention policy plus the global legal hold.\n\nUsed for both the GET response and the PUT request: the client reads the\nresolved policy, edits it, and writes it back in full. ``categories`` must\nname every known category exactly.",
+        "properties": {
+          "categories": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RetentionCategoryConfig"
+            },
+            "title": "Categories",
+            "type": "object"
+          },
+          "legal_hold": {
+            "title": "Legal Hold",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "categories",
+          "legal_hold"
+        ],
+        "title": "RetentionPolicyBody",
+        "type": "object"
+      },
+      "RetentionStatusResponse": {
+        "additionalProperties": false,
+        "description": "Operational retention status across every category (FR-RET-005).",
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/RetentionCategoryStatus"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "legal_hold": {
+            "title": "Legal Hold",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "legal_hold",
+          "categories"
+        ],
+        "title": "RetentionStatusResponse",
+        "type": "object"
+      },
       "RevertRequest": {
         "additionalProperties": false,
         "description": "Re-activate a named prior pricing version for a time range.",
@@ -3801,6 +4594,29 @@
           "top_models"
         ],
         "title": "ScorecardOut",
+        "type": "object"
+      },
+      "SessionAgentsResponse": {
+        "additionalProperties": false,
+        "description": "The agent hierarchy of one session, roots first.",
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AgentNodeOut"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "scoped_id": {
+            "title": "Scoped Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scoped_id",
+          "agents"
+        ],
+        "title": "SessionAgentsResponse",
         "type": "object"
       },
       "SessionDetailOut": {
@@ -5644,6 +6460,17 @@
             ],
             "title": "Cost Usd"
           },
+          "primary_project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Project"
+          },
           "provider": {
             "title": "Provider",
             "type": "string"
@@ -7421,6 +8248,251 @@
         ]
       }
     },
+    "/api/v2/admin/audit": {
+      "get": {
+        "description": "Return recent audit entries, newest first, with optional filters.",
+        "operationId": "list_audit_endpoint_api_v2_admin_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditEntryOut"
+                  },
+                  "title": "Response List Audit Endpoint Api V2 Admin Audit Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Audit Endpoint",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v2/admin/data": {
+      "post": {
+        "description": "Preview (``dry_run=true``) or execute a targeted deletion.\n\nTo execute, call again with ``dry_run=false`` and the dry run's ``digest``;\nthe confirm is rejected (409) if the data changed since the dry run or if a\nlegal hold is active.",
+        "operationId": "delete_data_api_v2_admin_data_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Data",
+        "tags": [
+          "admin-data"
+        ]
+      }
+    },
+    "/api/v2/admin/retention": {
+      "get": {
+        "description": "Return the resolved retention policy (defaults plus stored overrides).",
+        "operationId": "get_retention_policy_api_v2_admin_retention_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPolicyBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Retention Policy",
+        "tags": [
+          "retention"
+        ]
+      },
+      "put": {
+        "description": "Validate and persist a full retention policy, auditing the change.",
+        "operationId": "put_retention_policy_api_v2_admin_retention_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionPolicyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPolicyBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Retention Policy",
+        "tags": [
+          "retention"
+        ]
+      }
+    },
+    "/api/v2/admin/retention/status": {
+      "get": {
+        "description": "Return each category's policy plus its last retention-worker outcome.",
+        "operationId": "get_retention_status_api_v2_admin_retention_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Retention Status",
+        "tags": [
+          "retention"
+        ]
+      }
+    },
     "/api/v2/attempts": {
       "get": {
         "description": "Keyset-paginated newest-first listing of final attempt events.",
@@ -7626,6 +8698,22 @@
                 }
               ],
               "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trace Id"
             }
           },
           {
@@ -7873,6 +8961,22 @@
           },
           {
             "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trace Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "unknown_provider",
             "required": false,
             "schema": {
@@ -8090,6 +9194,22 @@
           },
           {
             "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trace Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "unknown_provider",
             "required": false,
             "schema": {
@@ -8270,6 +9390,243 @@
         "summary": "Data Quality Endpoint",
         "tags": [
           "resources"
+        ]
+      }
+    },
+    "/api/v2/heatmap": {
+      "get": {
+        "description": "Return the filtered punch card and calendar over the range.",
+        "operationId": "heatmap_endpoint_api_v2_heatmap_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Machine"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Environment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unknown_provider",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unknown Provider",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unknown_model",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unknown Model",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeatmapV2Response"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Heatmap Endpoint",
+        "tags": [
+          "heatmap"
         ]
       }
     },
@@ -9163,7 +10520,7 @@
     },
     "/api/v2/ready": {
       "get": {
-        "description": "Unauthenticated readiness probe: database and migration status.",
+        "description": "Unauthenticated readiness probe: database and migration status.\n\nReturns ``503`` when the database is unreachable *or* its schema is not at\nthe Alembic head this code expects. Reporting the stamped revision alone is\nmisleading for deployments that do not auto-migrate\n(``TOKEMETRY_AUTO_MIGRATE=false``): a probe that stays green on a\nbehind-head schema hides the very drift an operator needs to see, so the\nbody carries ``migration_head`` and ``at_head`` and the status reflects them.",
         "operationId": "readiness_api_v2_ready_get",
         "responses": {
           "200": {
@@ -9758,6 +11115,22 @@
           },
           {
             "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trace Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "unknown_provider",
             "required": false,
             "schema": {
@@ -9853,6 +11226,54 @@
           }
         ],
         "summary": "Session Detail Endpoint",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/v2/sessions/{scoped_id}/agents": {
+      "get": {
+        "description": "The agent hierarchy of one session (FR-TRACE-009).",
+        "operationId": "session_agents_endpoint_api_v2_sessions__scoped_id__agents_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scoped_id",
+            "required": true,
+            "schema": {
+              "title": "Scoped Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionAgentsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Session Agents Endpoint",
         "tags": [
           "sessions"
         ]
@@ -10036,6 +11457,446 @@
         "summary": "Revoke Source",
         "tags": [
           "sources"
+        ]
+      }
+    },
+    "/api/v2/summary/cache-savings": {
+      "get": {
+        "description": "Return the authoritative USD saved by cache reads over the range.",
+        "operationId": "cache_savings_endpoint_api_v2_summary_cache_savings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Machine"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Environment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unknown_provider",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unknown Provider",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unknown_model",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unknown Model",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheSavingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cache Savings Endpoint",
+        "tags": [
+          "summary"
+        ]
+      }
+    },
+    "/api/v2/summary/live-overview": {
+      "get": {
+        "description": "Return the filtered, provider-neutral live overview.",
+        "operationId": "live_overview_endpoint_api_v2_summary_live_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Machine"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Environment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unknown_provider",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unknown Provider",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unknown_model",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unknown Model",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Live Overview Endpoint",
+        "tags": [
+          "summary"
         ]
       }
     },
@@ -10226,6 +12087,22 @@
                 }
               ],
               "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trace Id"
             }
           },
           {

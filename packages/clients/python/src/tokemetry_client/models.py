@@ -2,9 +2,31 @@
 #   filename:  openapi.json
 
 from __future__ import annotations
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel
-from datetime import date
+from datetime import date as date_aliased
+
+
+class AgentNodeOut(BaseModel):
+    """
+    One agent in a session's hierarchy (Task 75, FR-TRACE-009).
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    agent_id: Annotated[str, Field(title='Agent Id')]
+    attempt_count: Annotated[int, Field(title='Attempt Count')]
+    depth: Annotated[int, Field(title='Depth')]
+    parent_agent_id: Annotated[str | None, Field(title='Parent Agent Id')]
+
+
+class MinSamples(RootModel[int]):
+    root: Annotated[int, Field(ge=1, title='Min Samples')]
+
+
+class WindowMinutes(RootModel[int]):
+    root: Annotated[int, Field(ge=1, title='Window Minutes')]
 
 
 class AlertEventOut(BaseModel):
@@ -20,6 +42,24 @@ class AlertEventOut(BaseModel):
     severity: Annotated[str, Field(title='Severity')]
     title: Annotated[str, Field(title='Title')]
     ts: Annotated[str, Field(title='Ts')]
+
+
+class AlertFiltersIn(BaseModel):
+    """
+    Optional dimension filters scoping a rule's evaluation (Task 68.1).
+
+    Each list is a set of allowed values for that dimension; an absent or empty
+    list leaves the dimension unscoped. Unknown keys are rejected.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    environment: Annotated[list[str] | None, Field(title='Environment')] = None
+    model: Annotated[list[str] | None, Field(title='Model')] = None
+    project: Annotated[list[str] | None, Field(title='Project')] = None
+    provider: Annotated[list[str] | None, Field(title='Provider')] = None
+    source: Annotated[list[str] | None, Field(title='Source')] = None
 
 
 class CritThreshold(RootModel[str]):
@@ -51,33 +91,6 @@ class WarnThreshold(RootModel[str]):
 
 class WindowKind(RootModel[str]):
     root: Annotated[str, Field(max_length=50, title='Window Kind')]
-
-
-class AlertRuleIn(BaseModel):
-    """
-    Create/update payload for an alert rule.
-    """
-
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    channels: Annotated[list[str] | None, Field(title='Channels')] = None
-    config: Annotated[dict[str, Any] | None, Field(title='Config')] = None
-    cooldown_seconds: Annotated[int | None, Field(ge=0, title='Cooldown Seconds')] = (
-        3600
-    )
-    crit_threshold: Annotated[
-        float | CritThreshold | None, Field(title='Crit Threshold')
-    ] = None
-    enabled: Annotated[bool | None, Field(title='Enabled')] = True
-    kind: Annotated[str, Field(max_length=50, min_length=1, title='Kind')]
-    name: Annotated[str, Field(max_length=200, min_length=1, title='Name')]
-    quiet_hours: Annotated[dict[str, Any] | None, Field(title='Quiet Hours')] = None
-    threshold: Annotated[float | Threshold | None, Field(title='Threshold')] = None
-    warn_threshold: Annotated[
-        float | WarnThreshold | None, Field(title='Warn Threshold')
-    ] = None
-    window_kind: Annotated[WindowKind | None, Field(title='Window Kind')] = None
 
 
 class AlertRuleOut(BaseModel):
@@ -142,6 +155,7 @@ class AttemptOut(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
+    agent_id: Annotated[str | None, Field(title='Agent Id')]
     cache_read_tokens: Annotated[int, Field(title='Cache Read Tokens')]
     cache_write_long_tokens: Annotated[int, Field(title='Cache Write Long Tokens')]
     cache_write_short_tokens: Annotated[int, Field(title='Cache Write Short Tokens')]
@@ -152,13 +166,16 @@ class AttemptOut(BaseModel):
     logical_request_id: Annotated[str | None, Field(title='Logical Request Id')]
     native_model: Annotated[str, Field(title='Native Model')]
     output_tokens: Annotated[int, Field(title='Output Tokens')]
+    parent_span_id: Annotated[str | None, Field(title='Parent Span Id')]
     provider: Annotated[str, Field(title='Provider')]
     reasoning_tokens: Annotated[int, Field(title='Reasoning Tokens')]
     requested_model: Annotated[str | None, Field(title='Requested Model')]
     routed_model: Annotated[str | None, Field(title='Routed Model')]
     session_id: Annotated[str | None, Field(title='Session Id')]
     source: Annotated[str, Field(title='Source')]
+    span_id: Annotated[str | None, Field(title='Span Id')]
     success: Annotated[bool, Field(title='Success')]
+    trace_id: Annotated[str | None, Field(title='Trace Id')]
     ts_completed: Annotated[str | None, Field(title='Ts Completed')]
     ts_started: Annotated[str, Field(title='Ts Started')]
 
@@ -175,6 +192,23 @@ class AttemptsResponse(BaseModel):
     next_cursor: Annotated[str | None, Field(title='Next Cursor')] = None
 
 
+class AuditEntryOut(BaseModel):
+    """
+    One append-only audit entry for review (Task 70.4).
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    action: Annotated[str, Field(title='Action')]
+    actor: Annotated[str | None, Field(title='Actor')]
+    detail: Annotated[dict[str, Any], Field(title='Detail')]
+    id: Annotated[int, Field(title='Id')]
+    request_id: Annotated[str | None, Field(title='Request Id')]
+    subject: Annotated[str | None, Field(title='Subject')]
+    ts: Annotated[str, Field(title='Ts')]
+
+
 class BlockOut(BaseModel):
     """
     One reconstructed 5-hour usage block.
@@ -186,6 +220,23 @@ class BlockOut(BaseModel):
     peak_tokens_per_min: Annotated[int, Field(title='Peak Tokens Per Min')]
     start: Annotated[str, Field(title='Start')]
     total_tokens: Annotated[int, Field(title='Total Tokens')]
+
+
+class CacheSavingsResponse(BaseModel):
+    """
+    Authoritative cache-read savings over a range (Task 74, Gap 2).
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+        regex_engine="python-re",
+    )
+    cache_savings_usd: Annotated[
+        str,
+        Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Cache Savings Usd'),
+    ]
+    date_from: Annotated[date_aliased, Field(title='Date From')]
+    date_to: Annotated[date_aliased, Field(title='Date To')]
 
 
 class ChannelConfigIn(BaseModel):
@@ -289,7 +340,7 @@ class DailyAggregateIn(BaseModel):
     cache_write_short_tokens: Annotated[
         int | None, Field(ge=0, title='Cache Write Short Tokens')
     ] = 0
-    day: Annotated[date, Field(title='Day')]
+    day: Annotated[date_aliased, Field(title='Day')]
     input_tokens: Annotated[int | None, Field(ge=0, title='Input Tokens')] = 0
     message_count: Annotated[int | None, Field(ge=0, title='Message Count')] = 0
     native_model: Annotated[
@@ -327,6 +378,49 @@ class DataQualityResponse(BaseModel):
     )
     events: Annotated[list[DataQualityEventOut], Field(title='Events')]
     next_cursor: Annotated[str | None, Field(title='Next Cursor')] = None
+
+
+class DeletionCriteriaBody(BaseModel):
+    """
+    Targeted deletion criteria; any combination narrows the match (Task 70.3).
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    end: Annotated[AwareDatetime | None, Field(title='End')] = None
+    machine: Annotated[str | None, Field(title='Machine')] = None
+    project: Annotated[str | None, Field(title='Project')] = None
+    source: Annotated[str | None, Field(title='Source')] = None
+    start: Annotated[AwareDatetime | None, Field(title='Start')] = None
+
+
+class DeletionRequest(BaseModel):
+    """
+    A dry-run or confirm administrative-deletion request.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    criteria: DeletionCriteriaBody
+    digest: Annotated[str | None, Field(title='Digest')] = None
+    recompute_rollups: Annotated[bool | None, Field(title='Recompute Rollups')] = True
+
+
+class DeletionResponse(BaseModel):
+    """
+    The dry-run preview or the confirmed deletion outcome.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    affected_days: Annotated[list[str], Field(title='Affected Days')]
+    counts: Annotated[dict[str, int], Field(title='Counts')]
+    digest: Annotated[str, Field(title='Digest')]
+    executed: Annotated[bool, Field(title='Executed')]
+    rollups_recomputed: Annotated[int, Field(title='Rollups Recomputed')]
 
 
 class DimensionRowOut(BaseModel):
@@ -372,6 +466,58 @@ class Finality(RootModel[Literal['snapshot', 'final']]):
             title='Finality',
         ),
     ]
+
+
+class HeatmapCalendarCell(BaseModel):
+    """
+    One day's token total for the contribution calendar.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    date: Annotated[date_aliased, Field(title='Date')]
+    value: Annotated[int, Field(title='Value')]
+
+
+class HeatmapMetadata(BaseModel):
+    """
+    Heatmap range and applied-filter metadata.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    applied_filters: Annotated[dict[str, str], Field(title='Applied Filters')]
+    date_from: Annotated[date_aliased, Field(title='Date From')]
+    date_to: Annotated[date_aliased, Field(title='Date To')]
+    total_tokens: Annotated[int, Field(title='Total Tokens')]
+
+
+class HeatmapPunchCell(BaseModel):
+    """
+    One weekday-by-hour heatmap cell (Task 74).
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    hour: Annotated[int, Field(title='Hour')]
+    value: Annotated[int, Field(title='Value')]
+    weekday: Annotated[int, Field(title='Weekday')]
+
+
+class HeatmapV2Response(BaseModel):
+    """
+    Provider-neutral activity heatmap (FR-UI-001).
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    calendar: Annotated[list[HeatmapCalendarCell], Field(title='Calendar')]
+    metadata: HeatmapMetadata
+    punch_card: Annotated[list[HeatmapPunchCell], Field(title='Punch Card')]
 
 
 class NewPrice(RootModel[str]):
@@ -624,6 +770,18 @@ class ModelOut(BaseModel):
     provider: Annotated[str, Field(title='Provider')]
 
 
+class ModelUsageLiveOut(BaseModel):
+    """
+    Today's token total for one native model.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    native_model: Annotated[str, Field(title='Native Model')]
+    total_tokens: Annotated[int, Field(title='Total Tokens')]
+
+
 class OverviewOut(BaseModel):
     """
     All-time totals for the dashboard summary strip.
@@ -749,7 +907,7 @@ class PriceRowIn(BaseModel):
         CacheWriteShortPerMtok | CacheWriteShortPerMtok1,
         Field(title='Cache Write Short Per Mtok'),
     ]
-    effective_date: Annotated[date, Field(title='Effective Date')]
+    effective_date: Annotated[date_aliased, Field(title='Effective Date')]
     input_per_mtok: Annotated[
         InputPerMtok | InputPerMtok1, Field(title='Input Per Mtok')
     ]
@@ -787,7 +945,7 @@ class PricingOut(BaseModel):
             title='Cache Write Short Per Mtok',
         ),
     ]
-    effective_date: Annotated[date, Field(title='Effective Date')]
+    effective_date: Annotated[date_aliased, Field(title='Effective Date')]
     input_per_mtok: Annotated[
         str, Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Input Per Mtok')
     ]
@@ -811,6 +969,26 @@ class Provenance(
             title='Provenance',
         ),
     ]
+
+
+class ProviderLimitLiveOut(BaseModel):
+    """
+    One provider limit window's live state and exhaustion estimate (Task 73).
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    limit_amount: Annotated[float | None, Field(title='Limit Amount')]
+    predicted_exhaustion_at: Annotated[
+        str | None, Field(title='Predicted Exhaustion At')
+    ]
+    provider: Annotated[str, Field(title='Provider')]
+    remaining: Annotated[float | None, Field(title='Remaining')]
+    resets_at: Annotated[str | None, Field(title='Resets At')]
+    unit: Annotated[str | None, Field(title='Unit')]
+    utilization_pct: Annotated[float, Field(title='Utilization Pct')]
+    window_kind: Annotated[str, Field(title='Window Kind')]
 
 
 class PunchCell(BaseModel):
@@ -844,7 +1022,7 @@ class RateCardCloseRequest(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    effective_to: Annotated[date, Field(title='Effective To')]
+    effective_to: Annotated[date_aliased, Field(title='Effective To')]
 
 
 class RateCardCloseResponse(BaseModel):
@@ -878,8 +1056,8 @@ class RateCardCreateRequest(BaseModel):
     )
     context_bracket: Annotated[str | None, Field(title='Context Bracket')] = None
     currency: Annotated[str | None, Field(title='Currency')] = 'USD'
-    effective_from: Annotated[date, Field(title='Effective From')]
-    effective_to: Annotated[date | None, Field(title='Effective To')] = None
+    effective_from: Annotated[date_aliased, Field(title='Effective From')]
+    effective_to: Annotated[date_aliased | None, Field(title='Effective To')] = None
     mode: Annotated[str | None, Field(title='Mode')] = 'realtime'
     native_model: Annotated[str, Field(title='Native Model')]
     override: Annotated[bool | None, Field(title='Override')] = False
@@ -903,8 +1081,8 @@ class RateCardOut(BaseModel):
     )
     context_bracket: Annotated[str | None, Field(title='Context Bracket')]
     currency: Annotated[str, Field(title='Currency')]
-    effective_from: Annotated[date, Field(title='Effective From')]
-    effective_to: Annotated[date | None, Field(title='Effective To')]
+    effective_from: Annotated[date_aliased, Field(title='Effective From')]
+    effective_to: Annotated[date_aliased | None, Field(title='Effective To')]
     id: Annotated[int, Field(title='Id')]
     mode: Annotated[str, Field(title='Mode')]
     native_model: Annotated[str, Field(title='Native Model')]
@@ -1049,6 +1227,74 @@ class RequestsResponse(BaseModel):
     requests: Annotated[list[RequestOut], Field(title='Requests')]
 
 
+class RetentionDays(RootModel[int]):
+    root: Annotated[int, Field(ge=1, title='Retention Days')]
+
+
+class RetentionCategoryConfig(BaseModel):
+    """
+    Retention rule for one record category (Task 70.1).
+
+    ``retention_days`` is a positive whole-day count, or ``null`` for an
+    indefinite (never-deleted) category. ``enabled`` gates deletion of the
+    category independently of the duration.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    enabled: Annotated[bool, Field(title='Enabled')]
+    retention_days: Annotated[RetentionDays | None, Field(title='Retention Days')] = (
+        None
+    )
+
+
+class RetentionCategoryStatus(BaseModel):
+    """
+    One category's policy plus its last retention-worker outcome (Task 70.2).
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    category: Annotated[str, Field(title='Category')]
+    enabled: Annotated[bool, Field(title='Enabled')]
+    last_deleted: Annotated[int, Field(title='Last Deleted')]
+    last_run_at: Annotated[str | None, Field(title='Last Run At')]
+    oldest_retained: Annotated[str | None, Field(title='Oldest Retained')]
+    pending_backlog: Annotated[int, Field(title='Pending Backlog')]
+    retention_days: Annotated[int | None, Field(title='Retention Days')]
+    total_deleted: Annotated[int, Field(title='Total Deleted')]
+
+
+class RetentionPolicyBody(BaseModel):
+    """
+    The full per-category retention policy plus the global legal hold.
+
+    Used for both the GET response and the PUT request: the client reads the
+    resolved policy, edits it, and writes it back in full. ``categories`` must
+    name every known category exactly.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    categories: Annotated[dict[str, RetentionCategoryConfig], Field(title='Categories')]
+    legal_hold: Annotated[bool, Field(title='Legal Hold')]
+
+
+class RetentionStatusResponse(BaseModel):
+    """
+    Operational retention status across every category (FR-RET-005).
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    categories: Annotated[list[RetentionCategoryStatus], Field(title='Categories')]
+    legal_hold: Annotated[bool, Field(title='Legal Hold')]
+
+
 class RevertRequest(BaseModel):
     """
     Re-activate a named prior pricing version for a time range.
@@ -1123,7 +1369,7 @@ class RollupOut(BaseModel):
     cost_partial_usd: Annotated[CostPartialUsd | None, Field(title='Cost Partial Usd')]
     cost_priced_usd: Annotated[CostPricedUsd | None, Field(title='Cost Priced Usd')]
     cost_usd: Annotated[CostUsd | None, Field(title='Cost Usd')]
-    day: Annotated[date, Field(title='Day')]
+    day: Annotated[date_aliased, Field(title='Day')]
     environment: Annotated[str, Field(title='Environment')]
     id: Annotated[int, Field(title='Id')]
     input_tokens: Annotated[int, Field(title='Input Tokens')]
@@ -1203,6 +1449,18 @@ class ScorecardOut(BaseModel):
     total_tokens: Annotated[int, Field(title='Total Tokens')]
     total_turns: Annotated[int, Field(title='Total Turns')]
     unattributed_share: Annotated[float, Field(title='Unattributed Share')]
+
+
+class SessionAgentsResponse(BaseModel):
+    """
+    The agent hierarchy of one session, roots first.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    agents: Annotated[list[AgentNodeOut], Field(title='Agents')]
+    scoped_id: Annotated[str, Field(title='Scoped Id')]
 
 
 class SessionEventOut(BaseModel):
@@ -1460,8 +1718,8 @@ class UsageEventIn(BaseModel):
     ]
     output_tokens: Annotated[int | None, Field(ge=0, title='Output Tokens')] = 0
     project: Annotated[Project | None, Field(title='Project')] = None
-    provenance: Annotated[Provenance | None, Field(validate_default=True)] = (
-        'local_estimate'
+    provenance: Annotated[Provenance | None, Field(validate_default=True)] = cast(
+        'Provenance | None', 'local_estimate'
     )
     provider: Annotated[str, Field(max_length=50, min_length=1, title='Provider')]
     service_tier: Annotated[ServiceTier | None, Field(title='Service Tier')] = None
@@ -1561,8 +1819,8 @@ class TokemetryServerApiSchemasQueryCostResponse(BaseModel):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    end: Annotated[date, Field(title='End')]
-    start: Annotated[date, Field(title='Start')]
+    end: Annotated[date_aliased, Field(title='End')]
+    start: Annotated[date_aliased, Field(title='Start')]
     subscription_monthly_usd: Annotated[
         float | None, Field(title='Subscription Monthly Usd')
     ]
@@ -1594,9 +1852,9 @@ class TokemetryServerApiSchemasQueryUsageResponse(BaseModel):
     """
 
     buckets: Annotated[list[UsageBucketOut], Field(title='Buckets')]
-    end: Annotated[date, Field(title='End')]
+    end: Annotated[date_aliased, Field(title='End')]
     group_by: Annotated[str, Field(title='Group By')]
-    start: Annotated[date, Field(title='Start')]
+    start: Annotated[date_aliased, Field(title='Start')]
 
 
 class TokemetryServerApiV2SchemasCostResponse(BaseModel):
@@ -1622,6 +1880,7 @@ class TokemetryServerApiV2SchemasSessionOut(BaseModel):
     )
     attempt_count: Annotated[int, Field(title='Attempt Count')]
     cost_usd: Annotated[CostUsd | None, Field(title='Cost Usd')]
+    primary_project: Annotated[str | None, Field(title='Primary Project')] = None
     provider: Annotated[str, Field(title='Provider')]
     scoped_id: Annotated[str, Field(title='Scoped Id')]
     session_id: Annotated[str, Field(title='Session Id')]
@@ -1642,6 +1901,52 @@ class TokemetryServerApiV2SchemasUsageResponse(BaseModel):
     group_by: Annotated[str, Field(title='Group By')]
     rows: Annotated[list[UsageRowOut], Field(title='Rows')]
     warnings: Annotated[list[QueryWarningOut], Field(title='Warnings')]
+
+
+class AlertConfigIn(BaseModel):
+    """
+    An alert rule's config object: dimension filters and window settings.
+
+    ``window_minutes`` and ``min_samples`` tune the sliding-window reliability
+    kinds (``failure_rate``, ``latency_p95``, ``fallback_rate``); other kinds
+    ignore them. Both are optional and fall back to per-kind defaults.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    filters: AlertFiltersIn | None = None
+    min_samples: Annotated[MinSamples | None, Field(title='Min Samples')] = None
+    window_minutes: Annotated[WindowMinutes | None, Field(title='Window Minutes')] = (
+        None
+    )
+
+
+class AlertRuleIn(BaseModel):
+    """
+    Create/update payload for an alert rule.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    channels: Annotated[list[str] | None, Field(title='Channels')] = None
+    config: AlertConfigIn | None = None
+    cooldown_seconds: Annotated[int | None, Field(ge=0, title='Cooldown Seconds')] = (
+        3600
+    )
+    crit_threshold: Annotated[
+        float | CritThreshold | None, Field(title='Crit Threshold')
+    ] = None
+    enabled: Annotated[bool | None, Field(title='Enabled')] = True
+    kind: Annotated[str, Field(max_length=50, min_length=1, title='Kind')]
+    name: Annotated[str, Field(max_length=200, min_length=1, title='Name')]
+    quiet_hours: Annotated[dict[str, Any] | None, Field(title='Quiet Hours')] = None
+    threshold: Annotated[float | Threshold | None, Field(title='Threshold')] = None
+    warn_threshold: Annotated[
+        float | WarnThreshold | None, Field(title='Warn Threshold')
+    ] = None
+    window_kind: Annotated[WindowKind | None, Field(title='Window Kind')] = None
 
 
 class BootstrapIngest(BaseModel):
@@ -1725,7 +2030,9 @@ class LimitSnapshotIn(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    provenance: Annotated[Provenance | None, Field(validate_default=True)] = 'official'
+    provenance: Annotated[Provenance | None, Field(validate_default=True)] = cast(
+        'Provenance | None', 'official'
+    )
     provider: Annotated[str, Field(max_length=50, min_length=1, title='Provider')]
     raw: Annotated[dict[str, Any] | None, Field(title='Raw')] = None
     resets_at: Annotated[AwareDatetime | None, Field(title='Resets At')] = None
@@ -1746,6 +2053,25 @@ class LimitsIngest(BaseModel):
     snapshots: Annotated[
         list[LimitSnapshotIn], Field(max_length=1000, min_length=1, title='Snapshots')
     ]
+
+
+class LiveOverviewResponse(BaseModel):
+    """
+    Provider-neutral live overview for the dashboard front page (FR-UI-001).
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    burn_rate_per_min: Annotated[float, Field(title='Burn Rate Per Min')]
+    now: Annotated[str, Field(title='Now')]
+    provider_limits: Annotated[
+        list[ProviderLimitLiveOut], Field(title='Provider Limits')
+    ]
+    today_by_model: Annotated[list[ModelUsageLiveOut], Field(title='Today By Model')]
+    unknown_usage_calls_today: Annotated[
+        int | None, Field(title='Unknown Usage Calls Today')
+    ] = 0
 
 
 class ProviderOut(BaseModel):
@@ -1794,12 +2120,12 @@ class ReportOut(BaseModel):
     The full optimization report over a range.
     """
 
-    end: Annotated[date, Field(title='End')]
+    end: Annotated[date_aliased, Field(title='End')]
     machines: Annotated[list[DimensionRowOut], Field(title='Machines')]
     projects: Annotated[list[DimensionRowOut], Field(title='Projects')]
     recommendations: Annotated[list[RecommendationOut], Field(title='Recommendations')]
     scorecard: ScorecardOut
-    start: Annotated[date, Field(title='Start')]
+    start: Annotated[date_aliased, Field(title='Start')]
     trend: Annotated[list[TrendItem], Field(title='Trend')]
 
 
@@ -1919,8 +2245,8 @@ class UsageEventV2(BaseModel):
     output_tokens: Annotated[int | None, Field(ge=0, title='Output Tokens')] = 0
     parent_span_id: Annotated[str | None, Field(title='Parent Span Id')] = None
     project: Annotated[str | None, Field(title='Project')] = None
-    provenance: Annotated[Provenance | None, Field(validate_default=True)] = (
-        'local_estimate'
+    provenance: Annotated[Provenance | None, Field(validate_default=True)] = cast(
+        'Provenance | None', 'local_estimate'
     )
     provider: Annotated[str, Field(min_length=1, title='Provider')]
     provider_request_id: Annotated[str | None, Field(title='Provider Request Id')] = (
@@ -1991,7 +2317,9 @@ class LimitSnapshotV2(BaseModel):
     limit_amount: Annotated[LimitAmount1 | None, Field(title='Limit Amount')] = None
     machine: Annotated[str | None, Field(title='Machine')] = None
     organization: Annotated[str | None, Field(title='Organization')] = None
-    provenance: Annotated[Provenance | None, Field(validate_default=True)] = 'official'
+    provenance: Annotated[Provenance | None, Field(validate_default=True)] = cast(
+        'Provenance | None', 'official'
+    )
     provider: Annotated[str, Field(min_length=1, title='Provider')]
     remaining: Annotated[Remaining1 | None, Field(title='Remaining')] = None
     resets_at: Annotated[AwareDatetime | None, Field(title='Resets At')] = None

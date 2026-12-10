@@ -659,6 +659,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Audit Endpoint
+         * @description Return recent audit entries, newest first, with optional filters.
+         */
+        get: operations["list_audit_endpoint_api_v2_admin_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/admin/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Data
+         * @description Preview (``dry_run=true``) or execute a targeted deletion.
+         *
+         *     To execute, call again with ``dry_run=false`` and the dry run's ``digest``;
+         *     the confirm is rejected (409) if the data changed since the dry run or if a
+         *     legal hold is active.
+         */
+        post: operations["delete_data_api_v2_admin_data_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/admin/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Retention Policy
+         * @description Return the resolved retention policy (defaults plus stored overrides).
+         */
+        get: operations["get_retention_policy_api_v2_admin_retention_get"];
+        /**
+         * Put Retention Policy
+         * @description Validate and persist a full retention policy, auditing the change.
+         */
+        put: operations["put_retention_policy_api_v2_admin_retention_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/admin/retention/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Retention Status
+         * @description Return each category's policy plus its last retention-worker outcome.
+         */
+        get: operations["get_retention_status_api_v2_admin_retention_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/attempts": {
         parameters: {
             query?: never;
@@ -731,6 +819,26 @@ export interface paths {
          * @description Keyset-paginated data-quality events filterable by kind/subject/source/state.
          */
         get: operations["data_quality_endpoint_api_v2_data_quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/heatmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Heatmap Endpoint
+         * @description Return the filtered punch card and calendar over the range.
+         */
+        get: operations["heatmap_endpoint_api_v2_heatmap_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1057,6 +1165,13 @@ export interface paths {
         /**
          * Readiness
          * @description Unauthenticated readiness probe: database and migration status.
+         *
+         *     Returns ``503`` when the database is unreachable *or* its schema is not at
+         *     the Alembic head this code expects. Reporting the stamped revision alone is
+         *     misleading for deployments that do not auto-migrate
+         *     (``TOKEMETRY_AUTO_MIGRATE=false``): a probe that stays green on a
+         *     behind-head schema hides the very drift an operator needs to see, so the
+         *     body carries ``migration_head`` and ``at_head`` and the status reflects them.
          */
         get: operations["readiness_api_v2_ready_get"];
         put?: never;
@@ -1190,6 +1305,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/sessions/{scoped_id}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Agents Endpoint
+         * @description The agent hierarchy of one session (FR-TRACE-009).
+         */
+        get: operations["session_agents_endpoint_api_v2_sessions__scoped_id__agents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/sources": {
         parameters: {
             query?: never;
@@ -1250,6 +1385,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/summary/cache-savings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cache Savings Endpoint
+         * @description Return the authoritative USD saved by cache reads over the range.
+         */
+        get: operations["cache_savings_endpoint_api_v2_summary_cache_savings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/summary/live-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live Overview Endpoint
+         * @description Return the filtered, provider-neutral live overview.
+         */
+        get: operations["live_overview_endpoint_api_v2_summary_live_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/usage": {
         parameters: {
             query?: never;
@@ -1275,6 +1450,35 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AgentNodeOut
+         * @description One agent in a session's hierarchy (Task 75, FR-TRACE-009).
+         */
+        AgentNodeOut: {
+            /** Agent Id */
+            agent_id: string;
+            /** Attempt Count */
+            attempt_count: number;
+            /** Depth */
+            depth: number;
+            /** Parent Agent Id */
+            parent_agent_id: string | null;
+        };
+        /**
+         * AlertConfigIn
+         * @description An alert rule's config object: dimension filters and window settings.
+         *
+         *     ``window_minutes`` and ``min_samples`` tune the sliding-window reliability
+         *     kinds (``failure_rate``, ``latency_p95``, ``fallback_rate``); other kinds
+         *     ignore them. Both are optional and fall back to per-kind defaults.
+         */
+        AlertConfigIn: {
+            filters?: components["schemas"]["AlertFiltersIn"];
+            /** Min Samples */
+            min_samples?: number | null;
+            /** Window Minutes */
+            window_minutes?: number | null;
+        };
+        /**
          * AlertEventOut
          * @description A fired alert instance.
          */
@@ -1299,16 +1503,32 @@ export interface components {
             ts: string;
         };
         /**
+         * AlertFiltersIn
+         * @description Optional dimension filters scoping a rule's evaluation (Task 68.1).
+         *
+         *     Each list is a set of allowed values for that dimension; an absent or empty
+         *     list leaves the dimension unscoped. Unknown keys are rejected.
+         */
+        AlertFiltersIn: {
+            /** Environment */
+            environment?: string[];
+            /** Model */
+            model?: string[];
+            /** Project */
+            project?: string[];
+            /** Provider */
+            provider?: string[];
+            /** Source */
+            source?: string[];
+        };
+        /**
          * AlertRuleIn
          * @description Create/update payload for an alert rule.
          */
         AlertRuleIn: {
             /** Channels */
             channels?: string[];
-            /** Config */
-            config?: {
-                [key: string]: unknown;
-            };
+            config?: components["schemas"]["AlertConfigIn"];
             /**
              * Cooldown Seconds
              * @default 3600
@@ -1411,6 +1631,8 @@ export interface components {
          * @description One final attempt event with lifecycle and usage fields (FR-QUERY-002).
          */
         AttemptOut: {
+            /** Agent Id */
+            agent_id: string | null;
             /** Cache Read Tokens */
             cache_read_tokens: number;
             /** Cache Write Long Tokens */
@@ -1431,6 +1653,8 @@ export interface components {
             native_model: string;
             /** Output Tokens */
             output_tokens: number;
+            /** Parent Span Id */
+            parent_span_id: string | null;
             /** Provider */
             provider: string;
             /** Reasoning Tokens */
@@ -1443,8 +1667,12 @@ export interface components {
             session_id: string | null;
             /** Source */
             source: string;
+            /** Span Id */
+            span_id: string | null;
             /** Success */
             success: boolean;
+            /** Trace Id */
+            trace_id: string | null;
             /** Ts Completed */
             ts_completed: string | null;
             /** Ts Started */
@@ -1459,6 +1687,28 @@ export interface components {
             attempts: components["schemas"]["AttemptOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /**
+         * AuditEntryOut
+         * @description One append-only audit entry for review (Task 70.4).
+         */
+        AuditEntryOut: {
+            /** Action */
+            action: string;
+            /** Actor */
+            actor: string | null;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: number;
+            /** Request Id */
+            request_id: string | null;
+            /** Subject */
+            subject: string | null;
+            /** Ts */
+            ts: string;
         };
         /**
          * BlockOut
@@ -1486,6 +1736,24 @@ export interface components {
             /** Aggregates */
             aggregates: components["schemas"]["DailyAggregateIn"][];
             machine: components["schemas"]["MachineInfo"];
+        };
+        /**
+         * CacheSavingsResponse
+         * @description Authoritative cache-read savings over a range (Task 74, Gap 2).
+         */
+        CacheSavingsResponse: {
+            /** Cache Savings Usd */
+            cache_savings_usd: string;
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
         };
         /**
          * ChannelConfigIn
@@ -1656,6 +1924,54 @@ export interface components {
             next_cursor?: string | null;
         };
         /**
+         * DeletionCriteriaBody
+         * @description Targeted deletion criteria; any combination narrows the match (Task 70.3).
+         */
+        DeletionCriteriaBody: {
+            /** End */
+            end?: string | null;
+            /** Machine */
+            machine?: string | null;
+            /** Project */
+            project?: string | null;
+            /** Source */
+            source?: string | null;
+            /** Start */
+            start?: string | null;
+        };
+        /**
+         * DeletionRequest
+         * @description A dry-run or confirm administrative-deletion request.
+         */
+        DeletionRequest: {
+            criteria: components["schemas"]["DeletionCriteriaBody"];
+            /** Digest */
+            digest?: string | null;
+            /**
+             * Recompute Rollups
+             * @default true
+             */
+            recompute_rollups: boolean;
+        };
+        /**
+         * DeletionResponse
+         * @description The dry-run preview or the confirmed deletion outcome.
+         */
+        DeletionResponse: {
+            /** Affected Days */
+            affected_days: string[];
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Digest */
+            digest: string;
+            /** Executed */
+            executed: boolean;
+            /** Rollups Recomputed */
+            rollups_recomputed: number;
+        };
+        /**
          * DimensionRowOut
          * @description Per-project or per-machine optimization rollup.
          */
@@ -1723,6 +2039,53 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * HeatmapCalendarCell
+         * @description One day's token total for the contribution calendar.
+         */
+        HeatmapCalendarCell: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Value */
+            value: number;
+        };
+        /**
+         * HeatmapMetadata
+         * @description Heatmap range and applied-filter metadata.
+         */
+        HeatmapMetadata: {
+            /** Applied Filters */
+            applied_filters: {
+                [key: string]: string;
+            };
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /** Total Tokens */
+            total_tokens: number;
+        };
+        /**
+         * HeatmapPunchCell
+         * @description One weekday-by-hour heatmap cell (Task 74).
+         */
+        HeatmapPunchCell: {
+            /** Hour */
+            hour: number;
+            /** Value */
+            value: number;
+            /** Weekday */
+            weekday: number;
+        };
+        /**
          * HeatmapResponse
          * @description Calendar (daily) and punch-card (weekday x hour) usage.
          */
@@ -1731,6 +2094,17 @@ export interface components {
             calendar: components["schemas"]["UsageBucketOut"][];
             /** Punch Card */
             punch_card: components["schemas"]["PunchCell"][];
+        };
+        /**
+         * HeatmapV2Response
+         * @description Provider-neutral activity heatmap (FR-UI-001).
+         */
+        HeatmapV2Response: {
+            /** Calendar */
+            calendar: components["schemas"]["HeatmapCalendarCell"][];
+            metadata: components["schemas"]["HeatmapMetadata"];
+            /** Punch Card */
+            punch_card: components["schemas"]["HeatmapPunchCell"][];
         };
         /**
          * ImportChangeOut
@@ -2045,6 +2419,25 @@ export interface components {
             next_cursor?: string | null;
         };
         /**
+         * LiveOverviewResponse
+         * @description Provider-neutral live overview for the dashboard front page (FR-UI-001).
+         */
+        LiveOverviewResponse: {
+            /** Burn Rate Per Min */
+            burn_rate_per_min: number;
+            /** Now */
+            now: string;
+            /** Provider Limits */
+            provider_limits: components["schemas"]["ProviderLimitLiveOut"][];
+            /** Today By Model */
+            today_by_model: components["schemas"]["ModelUsageLiveOut"][];
+            /**
+             * Unknown Usage Calls Today
+             * @default 0
+             */
+            unknown_usage_calls_today: number;
+        };
+        /**
          * MachineInfo
          * @description Identifying information for the reporting machine.
          */
@@ -2111,6 +2504,16 @@ export interface components {
             native_model_id: string;
             /** Provider */
             provider: string;
+        };
+        /**
+         * ModelUsageLiveOut
+         * @description Today's token total for one native model.
+         */
+        ModelUsageLiveOut: {
+            /** Native Model */
+            native_model: string;
+            /** Total Tokens */
+            total_tokens: number;
         };
         /**
          * OverviewOut
@@ -2228,6 +2631,28 @@ export interface components {
          * @enum {string}
          */
         Provenance: "official" | "local_estimate" | "stats_cache" | "imported" | "adjusted";
+        /**
+         * ProviderLimitLiveOut
+         * @description One provider limit window's live state and exhaustion estimate (Task 73).
+         */
+        ProviderLimitLiveOut: {
+            /** Limit Amount */
+            limit_amount: number | null;
+            /** Predicted Exhaustion At */
+            predicted_exhaustion_at: string | null;
+            /** Provider */
+            provider: string;
+            /** Remaining */
+            remaining: number | null;
+            /** Resets At */
+            resets_at: string | null;
+            /** Unit */
+            unit: string | null;
+            /** Utilization Pct */
+            utilization_pct: number;
+            /** Window Kind */
+            window_kind: string;
+        };
         /**
          * ProviderOut
          * @description Registry metadata for one provider (FR-PROVIDER-010).
@@ -2571,6 +2996,68 @@ export interface components {
             requests: components["schemas"]["RequestOut"][];
         };
         /**
+         * RetentionCategoryConfig
+         * @description Retention rule for one record category (Task 70.1).
+         *
+         *     ``retention_days`` is a positive whole-day count, or ``null`` for an
+         *     indefinite (never-deleted) category. ``enabled`` gates deletion of the
+         *     category independently of the duration.
+         */
+        RetentionCategoryConfig: {
+            /** Enabled */
+            enabled: boolean;
+            /** Retention Days */
+            retention_days?: number | null;
+        };
+        /**
+         * RetentionCategoryStatus
+         * @description One category's policy plus its last retention-worker outcome (Task 70.2).
+         */
+        RetentionCategoryStatus: {
+            /** Category */
+            category: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Last Deleted */
+            last_deleted: number;
+            /** Last Run At */
+            last_run_at: string | null;
+            /** Oldest Retained */
+            oldest_retained: string | null;
+            /** Pending Backlog */
+            pending_backlog: number;
+            /** Retention Days */
+            retention_days: number | null;
+            /** Total Deleted */
+            total_deleted: number;
+        };
+        /**
+         * RetentionPolicyBody
+         * @description The full per-category retention policy plus the global legal hold.
+         *
+         *     Used for both the GET response and the PUT request: the client reads the
+         *     resolved policy, edits it, and writes it back in full. ``categories`` must
+         *     name every known category exactly.
+         */
+        RetentionPolicyBody: {
+            /** Categories */
+            categories: {
+                [key: string]: components["schemas"]["RetentionCategoryConfig"];
+            };
+            /** Legal Hold */
+            legal_hold: boolean;
+        };
+        /**
+         * RetentionStatusResponse
+         * @description Operational retention status across every category (FR-RET-005).
+         */
+        RetentionStatusResponse: {
+            /** Categories */
+            categories: components["schemas"]["RetentionCategoryStatus"][];
+            /** Legal Hold */
+            legal_hold: boolean;
+        };
+        /**
          * RevertRequest
          * @description Re-activate a named prior pricing version for a time range.
          */
@@ -2732,6 +3219,16 @@ export interface components {
             total_turns: number;
             /** Unattributed Share */
             unattributed_share: number;
+        };
+        /**
+         * SessionAgentsResponse
+         * @description The agent hierarchy of one session, roots first.
+         */
+        SessionAgentsResponse: {
+            /** Agents */
+            agents: components["schemas"]["AgentNodeOut"][];
+            /** Scoped Id */
+            scoped_id: string;
         };
         /**
          * SessionDetailOut
@@ -3492,6 +3989,8 @@ export interface components {
             attempt_count: number;
             /** Cost Usd */
             cost_usd: string | null;
+            /** Primary Project */
+            primary_project?: string | null;
             /** Provider */
             provider: string;
             /** Scoped Id */
@@ -4491,6 +4990,147 @@ export interface operations {
             };
         };
     };
+    list_audit_endpoint_api_v2_admin_audit_get: {
+        parameters: {
+            query?: {
+                action?: string | null;
+                actor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEntryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_data_api_v2_admin_data_post: {
+        parameters: {
+            query?: {
+                dry_run?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeletionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_retention_policy_api_v2_admin_retention_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPolicyBody"];
+                };
+            };
+        };
+    };
+    put_retention_policy_api_v2_admin_retention_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionPolicyBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPolicyBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_retention_status_api_v2_admin_retention_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionStatusResponse"];
+                };
+            };
+        };
+    };
     attempts_endpoint_api_v2_attempts_get: {
         parameters: {
             query: {
@@ -4508,6 +5148,7 @@ export interface operations {
                 session?: string | null;
                 environment?: string | null;
                 outcome?: string | null;
+                trace_id?: string | null;
                 unknown_provider?: boolean;
                 unknown_model?: boolean;
             };
@@ -4553,6 +5194,7 @@ export interface operations {
                 session?: string | null;
                 environment?: string | null;
                 outcome?: string | null;
+                trace_id?: string | null;
                 unknown_provider?: boolean;
                 unknown_model?: boolean;
             };
@@ -4596,6 +5238,7 @@ export interface operations {
                 session?: string | null;
                 environment?: string | null;
                 outcome?: string | null;
+                trace_id?: string | null;
                 unknown_provider?: boolean;
                 unknown_model?: boolean;
             };
@@ -4648,6 +5291,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataQualityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heatmap_endpoint_api_v2_heatmap_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                provider?: string | null;
+                model?: string | null;
+                source?: string | null;
+                machine?: string | null;
+                project?: string | null;
+                session?: string | null;
+                environment?: string | null;
+                outcome?: string | null;
+                trace_id?: string | null;
+                unknown_provider?: boolean;
+                unknown_model?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeatmapV2Response"];
                 };
             };
             /** @description Validation Error */
@@ -5274,6 +5960,7 @@ export interface operations {
                 session?: string | null;
                 environment?: string | null;
                 outcome?: string | null;
+                trace_id?: string | null;
                 unknown_provider?: boolean;
                 unknown_model?: boolean;
             };
@@ -5321,6 +6008,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["tokemetry_server__api__v2__schemas__SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_agents_endpoint_api_v2_sessions__scoped_id__agents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scoped_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionAgentsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5432,6 +6150,90 @@ export interface operations {
             };
         };
     };
+    cache_savings_endpoint_api_v2_summary_cache_savings_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                provider?: string | null;
+                model?: string | null;
+                source?: string | null;
+                machine?: string | null;
+                project?: string | null;
+                session?: string | null;
+                environment?: string | null;
+                outcome?: string | null;
+                trace_id?: string | null;
+                unknown_provider?: boolean;
+                unknown_model?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheSavingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    live_overview_endpoint_api_v2_summary_live_overview_get: {
+        parameters: {
+            query?: {
+                provider?: string | null;
+                model?: string | null;
+                source?: string | null;
+                machine?: string | null;
+                project?: string | null;
+                session?: string | null;
+                environment?: string | null;
+                outcome?: string | null;
+                trace_id?: string | null;
+                unknown_provider?: boolean;
+                unknown_model?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveOverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     usage_endpoint_api_v2_usage_get: {
         parameters: {
             query: {
@@ -5448,6 +6250,7 @@ export interface operations {
                 session?: string | null;
                 environment?: string | null;
                 outcome?: string | null;
+                trace_id?: string | null;
                 unknown_provider?: boolean;
                 unknown_model?: boolean;
             };
