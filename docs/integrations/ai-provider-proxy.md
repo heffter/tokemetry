@@ -92,6 +92,15 @@ proxy has account export enabled, and **never** carries secret material
   attempt_index, ts_started)` so a retried export produces the *same* id and the
   server dedupes it rather than double-counting.
 - `event_id` is unique **within the provider namespace** (FR-EVENT-002).
+- When the Claude Code transcript collector reports the same request (same
+  provider request id), the server merges both reports into **one** row instead
+  of double counting (OQ-001): token numbers come from one primary report, the
+  proxy's routing dimensions (`logical_request_id`, `routed_model`,
+  `native_model`, `service_tier`, `latency_ms`, `routing`, ...) and the
+  transcript's user-facing ones (`project`, `session_id`, `requested_model`) are
+  both kept, and the row's `sources` lists both reporters. The attempt stays
+  under the proxy's logical request in either arrival order. Policy details:
+  [event-model-v2.md](../architecture/event-model-v2.md#cross-source-merge-oq-001).
 
 ## Finality and sequence
 

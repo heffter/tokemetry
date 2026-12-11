@@ -173,6 +173,7 @@ class AttemptOut(BaseModel):
     routed_model: Annotated[str | None, Field(title='Routed Model')]
     session_id: Annotated[str | None, Field(title='Session Id')]
     source: Annotated[str, Field(title='Source')]
+    sources: Annotated[list[str], Field(title='Sources')]
     span_id: Annotated[str | None, Field(title='Span Id')]
     success: Annotated[bool, Field(title='Success')]
     trace_id: Annotated[str | None, Field(title='Trace Id')]

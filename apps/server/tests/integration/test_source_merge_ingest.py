@@ -1,0 +1,303 @@
+"""Cross-source merge of reports sharing one event id (OQ-001).
+
+The aiProviderProxy gateway (v2 ingest) and the Claude Code transcript
+collector (v1 ingest) both report the same upstream request under the same
+``event_id`` -- the Anthropic request id. The server must keep exactly one
+ledger row (no double counting), take every token number from one primary
+report, coalesce the dimensions each source knows, resolve genuine conflicts by
+source authority, record which sources reported the row, and keep the gateway's
+logical request listing the attempt -- whichever report arrives first.
+
+The payloads below are shaped like the reports observed live on 2026-12-11.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+
+_EVENT_ID = "req_011Chv6q5GAJgd6YyAmEAwKi"
+_LOGICAL_ID = "lr_01JF8W3Q2K9V7N4M6P5R8T0Y2Z"
+_RANGE = {"from": "2026-12-01T00:00:00Z", "to": "2026-12-31T00:00:00Z"}
+_GATEWAY_NAME = "aiproviderproxy"
+_COLLECTOR_NAME = "claude-code-collector"
+
+
+def _gateway_event(**overrides: Any) -> dict[str, Any]:
+    """The aiProviderProxy v2 report: routing facts, no transcript context."""
+    event: dict[str, Any] = {
+        "schema_version": 2,
+        "event_id": _EVENT_ID,
+        "event_kind": "attempt",
+        "finality": "final",
+        "sequence": 0,
+        "provider": "anthropic",
+        "logical_request_id": _LOGICAL_ID,
+        "attempt_id": f"{_LOGICAL_ID}:0",
+        "provider_request_id": _EVENT_ID,
+        "requested_model": "claude-haiku-4-5",
+        "routed_model": "claude-haiku-4-5",
+        "native_model": "claude-haiku-4-5",
+        "ts_started": "2026-12-11T10:00:00Z",
+        "ts_completed": "2026-12-11T10:00:01.200000Z",
+        "latency_ms": 1200,
+        "streaming": True,
+        "session_id": "gateway-session-1",
+        "input_tokens": 12,
+        "output_tokens": 345,
+        "cache_read_tokens": 20000,
+        "cache_write_short_tokens": 1500,
+        "success": True,
+        "service_tier": "standard",
+        "provenance": "local_estimate",
+        "routing": {"policy": "subscription-first", "attempt_index": 0},
+        "source": {"type": "gateway", "name": _GATEWAY_NAME, "version": "2.1.0"},
+        "extra": {"gateway": {"cost_estimate_usd": 0.0012}},
+    }
+    event.update(overrides)
+    return event
+
+
+def _collector_event(**overrides: Any) -> dict[str, Any]:
+    """The transcript collector's v1 report: session/project, dated model id."""
+    event: dict[str, Any] = {
+        "event_id": _EVENT_ID,
+        "provider": "anthropic",
+        "native_model": "claude-haiku-4-5-20251001",
+        "ts": "2026-12-11T10:00:00.500000Z",
+        "session_id": "0b9c6a52-claude-session",
+        "project": "aiProviderProxy",
+        "input_tokens": 12,
+        "output_tokens": 345,
+        # Deliberately different from the gateway's 20000 so a test can tell
+        # whose token numbers were kept (they must never be mixed or summed).
+        "cache_read_tokens": 19990,
+        "cache_write_short_tokens": 1500,
+        "service_tier": "standard",
+    }
+    event.update(overrides)
+    return event
+
+
+def _send_gateway(client: TestClient, auth: dict[str, str], **overrides: Any) -> dict[str, Any]:
+    response = client.post(
+        "/api/v2/ingest/events",
+        json={"schema_version": 2, "events": [_gateway_event(**overrides)]},
+        headers=auth,
+    )
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def _send_collector(client: TestClient, auth: dict[str, str], **overrides: Any) -> None:
+    response = client.post(
+        "/api/v1/ingest/events",
+        json={
+            "machine": {"name": "devbox-01", "collector_version": "1.4.0"},
+            "events": [_collector_event(**overrides)],
+        },
+        headers=auth,
+    )
+    assert response.status_code == 200, response.text
+
+
+def _send_both(client: TestClient, auth: dict[str, str], order: str, **gateway: Any) -> None:
+    if order == "gateway_first":
+        _send_gateway(client, auth, **gateway)
+        _send_collector(client, auth)
+    else:
+        _send_collector(client, auth)
+        _send_gateway(client, auth, **gateway)
+
+
+def _only_attempt(client: TestClient, auth: dict[str, str]) -> dict[str, Any]:
+    response = client.get("/api/v2/attempts", params=_RANGE, headers=auth)
+    assert response.status_code == 200, response.text
+    attempts = response.json()["attempts"]
+    assert [a["event_id"] for a in attempts] == [_EVENT_ID]
+    attempt: dict[str, Any] = attempts[0]
+    return attempt
+
+
+def _ledger_rows(engine: sa.Engine) -> int:
+    with engine.connect() as conn:
+        return int(
+            conn.execute(
+                sa.text("SELECT COUNT(*) FROM usage_events_v2 WHERE event_id = :e"),
+                {"e": _EVENT_ID},
+            ).scalar_one()
+        )
+
+
+_ORDERS = ["gateway_first", "collector_first"]
+
+
+@pytest.mark.parametrize("order", _ORDERS)
+def test_one_row_with_coalesced_dimensions(
+    client: TestClient, auth: dict[str, str], read_engine: sa.Engine, order: str
+) -> None:
+    _send_both(client, auth, order)
+
+    assert _ledger_rows(read_engine) == 1
+    attempt = _only_attempt(client, auth)
+    # Gateway-only dimensions survive the collector report (rule 2).
+    assert attempt["logical_request_id"] == _LOGICAL_ID
+    assert attempt["requested_model"] == "claude-haiku-4-5"
+    assert attempt["routed_model"] == "claude-haiku-4-5"
+    assert attempt["latency_ms"] == 1200
+    # Collector-only dimensions survive the gateway report (rule 2).
+    assert attempt["session_id"] == "0b9c6a52-claude-session"
+
+
+@pytest.mark.parametrize("order", _ORDERS)
+def test_conflicts_resolved_by_source_authority(
+    client: TestClient, auth: dict[str, str], order: str
+) -> None:
+    _send_both(client, auth, order)
+
+    attempt = _only_attempt(client, auth)
+    # Upstream dimension: the gateway's native model wins (rule 3).
+    assert attempt["native_model"] == "claude-haiku-4-5"
+    # User-facing dimension: the transcript's session wins (rule 3).
+    assert attempt["session_id"] == "0b9c6a52-claude-session"
+
+
+@pytest.mark.parametrize("order", _ORDERS)
+def test_token_numbers_come_from_one_primary_report(
+    client: TestClient, auth: dict[str, str], order: str
+) -> None:
+    _send_both(client, auth, order)
+
+    attempt = _only_attempt(client, auth)
+    # Equal output tokens: the transcript report stays primary in both orders,
+    # so every counter is the collector's -- never summed, never mixed.
+    assert attempt["output_tokens"] == 345
+    assert attempt["input_tokens"] == 12
+    assert attempt["cache_read_tokens"] == 19990
+    assert attempt["cache_write_short_tokens"] == 1500
+    assert attempt["source"] == _COLLECTOR_NAME
+
+
+@pytest.mark.parametrize("order", _ORDERS)
+def test_larger_output_report_is_primary(
+    client: TestClient, auth: dict[str, str], order: str
+) -> None:
+    # The gateway saw the complete stream; the transcript only a partial one.
+    _send_both(client, auth, order, output_tokens=400)
+
+    attempt = _only_attempt(client, auth)
+    assert attempt["output_tokens"] == 400
+    assert attempt["cache_read_tokens"] == 20000  # the gateway's, not mixed
+    assert attempt["source"] == _GATEWAY_NAME
+    # Collector dimensions are still coalesced onto the gateway-primary row.
+    assert attempt["session_id"] == "0b9c6a52-claude-session"
+    assert attempt["logical_request_id"] == _LOGICAL_ID
+
+
+@pytest.mark.parametrize("order", _ORDERS)
+def test_sources_record_every_reporter(
+    client: TestClient, auth: dict[str, str], order: str
+) -> None:
+    _send_both(client, auth, order)
+
+    attempt = _only_attempt(client, auth)
+    assert attempt["sources"] == sorted([_GATEWAY_NAME, _COLLECTOR_NAME])
+
+
+def test_single_source_row_lists_its_own_source(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    _send_gateway(client, auth)
+
+    attempt = _only_attempt(client, auth)
+    assert attempt["sources"] == [_GATEWAY_NAME]
+
+
+@pytest.mark.parametrize("order", _ORDERS)
+def test_gateway_logical_request_keeps_the_attempt(
+    client: TestClient, auth: dict[str, str], order: str
+) -> None:
+    _send_both(client, auth, order)
+
+    response = client.get(f"/api/v2/requests/anthropic/{_LOGICAL_ID}", headers=auth)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["request"]["attempt_count"] == 1
+    assert [a["event_id"] for a in body["attempts"]] == [_EVENT_ID]
+    # The request total is the single row's tokens, not both reports summed.
+    assert body["request"]["total_tokens"] == 12 + 345 + 19990 + 1500
+
+
+@pytest.mark.parametrize("order", _ORDERS)
+def test_replays_after_merge_are_idempotent(
+    client: TestClient, auth: dict[str, str], read_engine: sa.Engine, order: str
+) -> None:
+    _send_both(client, auth, order)
+    before = _only_attempt(client, auth)
+
+    replay = _send_gateway(client, auth)
+    _send_collector(client, auth)
+
+    # A replayed gateway final is a no-op, not a final-over-final conflict.
+    assert replay["duplicate"] == 1
+    assert replay["rejected"] == 0
+    assert _ledger_rows(read_engine) == 1
+    assert _only_attempt(client, auth) == before
+    with read_engine.connect() as conn:
+        conflicts = conn.execute(
+            sa.text("SELECT COUNT(*) FROM data_quality_events WHERE kind = 'sequence_conflict'")
+        ).scalar_one()
+    assert conflicts == 0
+
+
+def test_second_source_merge_counts_as_updated(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    _send_collector(client, auth)
+    result = _send_gateway(client, auth)
+    assert result["updated"] == 1
+    assert result["accepted"] == 0
+    assert result["rejected"] == 0
+
+
+def test_primary_takeover_is_archived_as_merge(
+    client: TestClient, auth: dict[str, str], read_engine: sa.Engine
+) -> None:
+    # Gateway first, then the collector ties on output and becomes primary.
+    _send_both(client, auth, "gateway_first")
+
+    with read_engine.connect() as conn:
+        reasons = conn.execute(
+            sa.text("SELECT reason FROM usage_event_revisions WHERE event_id = :e"),
+            {"e": _EVENT_ID},
+        ).scalars().all()
+    assert reasons == ["merge"]
+
+
+def test_logical_request_left_empty_by_a_merge_is_removed(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    # An SDK source without a logical request id gets one defaulted to its event
+    # id; the gateway's report then supplies the authoritative grouping.
+    sdk = _gateway_event(
+        source={"type": "sdk", "name": "sdk-app", "version": "1"},
+        logical_request_id=None,
+        attempt_id=None,
+    )
+    response = client.post(
+        "/api/v2/ingest/events", json={"schema_version": 2, "events": [sdk]}, headers=auth
+    )
+    assert response.status_code == 200, response.text
+    assert client.get(f"/api/v2/requests/anthropic/{_EVENT_ID}", headers=auth).status_code == 200
+
+    _send_gateway(client, auth)
+
+    gone = client.get(f"/api/v2/requests/anthropic/{_EVENT_ID}", headers=auth)
+    assert gone.status_code == 404
+    kept = client.get(f"/api/v2/requests/anthropic/{_LOGICAL_ID}", headers=auth).json()
+    assert kept["request"]["attempt_count"] == 1
+    assert _only_attempt(client, auth)["sources"] == sorted(["sdk-app", _GATEWAY_NAME])

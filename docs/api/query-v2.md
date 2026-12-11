@@ -66,7 +66,12 @@ and falls back to `claude-sonnet-4-5` produces two attempts under one
 `logical_request_id` (`attempt_count=2`, `fallback_count=1`, `winning_attempt_id`
 = the sonnet attempt). `GET /requests/{provider}/{logical_request_id}` returns
 both attempts ordered by sequence; `GET /attempts?logical_request_id=...` lists
-them raw. Token and cost totals for the request are summed from its attempts.
+them raw. Each attempt carries `source` (the source whose token numbers the row
+holds) and `sources`, the sorted names of every source that reported that event
+id -- two when a gateway's and the transcript collector's reports of the same
+upstream request were merged into one row (OQ-001,
+[event-model-v2.md](../architecture/event-model-v2.md#cross-source-merge-oq-001)).
+In CSV the `sources` cell is `;`-joined. Token and cost totals for the request are summed from its attempts.
 
 ## v1 parity
 

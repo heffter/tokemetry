@@ -170,13 +170,15 @@ class IngestV2Service:
                 updated_ids.append(event.event_id)
 
         # Recompute each touched logical request from the now-current ledger
-        # rows (order-independent, correction-safe; task 62.11).
+        # rows (order-independent, correction-safe; task 62.11). The engine adds
+        # the ids a write moved a row out of or into (a cross-source merge can
+        # keep another source's logical_request_id, OQ-001).
         touched = {
             (event.provider, event.logical_request_id)
             for event in cleaned
             if event.logical_request_id is not None
-        }
-        for provider, logical_request_id in touched:
+        } | self._engine.touched_logical_requests
+        for provider, logical_request_id in sorted(touched):
             await self._logical_requests.recompute(provider, logical_request_id)
 
         received_at = datetime.now(UTC)

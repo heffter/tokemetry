@@ -32,6 +32,7 @@ from tokemetry_server.db.upsert import (
     machine_upsert,
 )
 from tokemetry_server.services.data_quality import DataQualityService
+from tokemetry_server.services.logical_requests import LogicalRequestService
 from tokemetry_server.services.registries import (
     ModelRegistryService,
     ProviderRegistryService,
@@ -203,6 +204,11 @@ class IngestService:
         machine (task 63.6): the source is resolved once per batch and stamped on
         each ledger row, and the source's health is refreshed so the new
         stale-source view works alongside the machine-based collector alert.
+
+        A v1 event merged into a row another source (an LLM gateway) already
+        reported keeps that source's logical request id (OQ-001), so the
+        logical requests the engine touched are recomputed to keep listing
+        the attempt. Plain v1 rows carry no logical request id and touch none.
         """
         engine = RevisionEngine(self._session, self._data_quality)
         source = _collector_source(machine.name, machine.collector_version)
@@ -218,6 +224,9 @@ class IngestService:
                 cost=cost,
                 source_id=source_id,
             )
+        logical_requests = LogicalRequestService(self._session)
+        for provider, logical_request_id in sorted(engine.touched_logical_requests):
+            await logical_requests.recompute(provider, logical_request_id)
         if latest is not None:
             await self._health.record_ingest(
                 source_id,

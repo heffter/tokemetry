@@ -443,6 +443,11 @@ class AttemptOut(BaseModel):
     # The agent that made this call, for multi-agent hierarchy display
     # (FR-TRACE-009). Parent-agent linkage is derived from the span tree.
     agent_id: str | None
+    # Every source that reported this event id, sorted by name (OQ-001). Two
+    # when a gateway's and the transcript collector's reports of the same
+    # upstream request were merged into this one row; ``source`` is the one
+    # whose token numbers the row carries.
+    sources: list[str]
 
 
 class AttemptsResponse(BaseModel):

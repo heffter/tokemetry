@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -31,6 +32,7 @@ from tokemetry_server.services.query_framework import (
     encode_cursor,
     keyset_condition,
 )
+from tokemetry_server.services.source_merge import contributing_sources
 
 _ATTEMPT = (models.UsageEventV2.event_kind == "attempt", models.UsageEventV2.finality == "final")
 
@@ -62,6 +64,10 @@ class AttemptRow:
     span_id: str | None
     parent_span_id: str | None
     agent_id: str | None
+    #: Names of every source that reported this event id, sorted (OQ-001): two
+    #: when a gateway and the transcript collector reports were merged into the
+    #: row. ``source`` is the one whose token numbers the row carries.
+    sources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -182,11 +188,48 @@ async def list_attempts(
     statement = statement.order_by(event.ts_started.desc(), event.event_id.desc()).limit(
         limit + 1
     )
-    rows = [_attempt_row(row[0], row[1]) for row in (await session.execute(statement)).all()]
+    rows = await _attempt_rows(session, (await session.execute(statement)).all())
     return build_page(rows, limit, lambda r: encode_cursor(r.ts_started, r.event_id))
 
 
-def _attempt_row(event: models.UsageEventV2, source: str) -> AttemptRow:
+async def _attempt_rows(session: AsyncSession, raw: Sequence[Any]) -> list[AttemptRow]:
+    """Build attempt rows from ``(event, source_name)`` results, with provenance.
+
+    One extra query per page resolves every contributing source id to its name.
+    """
+    events: list[models.UsageEventV2] = [r[0] for r in raw]
+    ids = {
+        source_id
+        for event in events
+        for source_id in contributing_sources(event.source_ids, event.source_id)
+    }
+    names: dict[int, str] = {}
+    if ids:
+        result = await session.execute(
+            select(models.Source.id, models.Source.name).where(models.Source.id.in_(ids))
+        )
+        names = {int(source_id): str(name) for source_id, name in result.all()}
+    return [
+        _attempt_row(
+            r[0],
+            r[1],
+            tuple(
+                sorted(
+                    {
+                        names[source_id]
+                        for source_id in contributing_sources(r[0].source_ids, r[0].source_id)
+                        if source_id in names
+                    }
+                )
+            ),
+        )
+        for r in raw
+    ]
+
+
+def _attempt_row(
+    event: models.UsageEventV2, source: str, sources: tuple[str, ...]
+) -> AttemptRow:
     return AttemptRow(
         event_id=event.event_id, provider=event.provider, native_model=event.native_model,
         requested_model=event.requested_model, routed_model=event.routed_model,
@@ -200,6 +243,7 @@ def _attempt_row(event: models.UsageEventV2, source: str) -> AttemptRow:
         reasoning_tokens=event.reasoning_tokens, cost_usd=event.cost_usd,
         trace_id=event.trace_id, span_id=event.span_id,
         parent_span_id=event.parent_span_id, agent_id=event.agent_id,
+        sources=sources,
     )
 
 
@@ -290,7 +334,7 @@ async def request_detail(
         )
         .order_by(event.sequence.asc(), event.ts_started.asc())
     )
-    attempts = [_attempt_row(r[0], r[1]) for r in (await session.execute(statement)).all()]
+    attempts = await _attempt_rows(session, (await session.execute(statement)).all())
     return RequestDetail(request=await _request_row(session, request), attempts=attempts)
 
 
