@@ -53,7 +53,7 @@ async def receive_traces(
         )
     except BatchValidationError as exc:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             {"errors": [issue.__dict__ for issue in exc.issues]},
         ) from exc
 
