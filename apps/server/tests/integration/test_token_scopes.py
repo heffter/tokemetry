@@ -49,7 +49,9 @@ def test_existing_tokens_get_full_scopes_on_upgrade(migration_url: str) -> None:
             ).scalar()
     finally:
         engine.dispose()
-    assert set(_scopes_value(raw)) == set(ALL_SCOPES)
+    # Migration 0013 grants the scope set of its own revision, frozen: scopes
+    # added later (pricing:read) are not granted retroactively.
+    assert set(_scopes_value(raw)) == set(ALL_SCOPES) - {"pricing:read"}
 
 
 def test_create_token_with_scopes(client: TestClient, auth: dict[str, str]) -> None:

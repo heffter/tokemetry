@@ -15,6 +15,10 @@ INGEST_EVENTS = "ingest:events"
 INGEST_LIMITS = "ingest:limits"
 INGEST_AGGREGATES = "ingest:aggregates"
 QUERY_READ = "query:read"
+#: Read the rate cards only (GET /api/v2/pricing): enough for a client that
+#: prices its own traffic, such as the aiproviderproxy gateway, without being
+#: able to read usage.
+PRICING_READ = "pricing:read"
 ADMIN_TOKENS = "admin:tokens"
 ADMIN_CORRECTIONS = "admin:corrections"
 ADMIN_PRICING = "admin:pricing"
@@ -27,6 +31,7 @@ ALL_SCOPES: tuple[str, ...] = (
     INGEST_LIMITS,
     INGEST_AGGREGATES,
     QUERY_READ,
+    PRICING_READ,
     ADMIN_TOKENS,
     ADMIN_CORRECTIONS,
     ADMIN_PRICING,

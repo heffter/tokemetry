@@ -111,6 +111,25 @@ def require_scopes(*required: str) -> Callable[[Principal], Awaitable[Principal]
     return _dependency
 
 
+def require_any_scope(*accepted: str) -> Callable[[Principal], Awaitable[Principal]]:
+    """Build a dependency requiring the caller to hold at least one named scope.
+
+    For a read surface that a narrow scope may open as well as a broad one
+    (``pricing:read`` or ``query:read`` for the rate cards). Raises 403 when
+    the caller holds none of them; authentication (401) is checked first.
+    """
+    allowed = frozenset(accepted)
+
+    async def _dependency(principal: Principal = Depends(require_token)) -> Principal:
+        if not allowed & principal.scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="insufficient scope"
+            )
+        return principal
+
+    return _dependency
+
+
 async def _consume_db_token(session: AsyncSession, token_hash: str) -> Principal | None:
     """Return the principal for a valid token hash and refresh last_used."""
     result = await session.execute(

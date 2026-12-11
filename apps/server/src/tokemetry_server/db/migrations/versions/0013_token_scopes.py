@@ -12,7 +12,19 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
-from tokemetry_server.scopes import ALL_SCOPES
+
+# The scope set as it stood at this revision. Frozen: a migration must not
+# change meaning when scopes are added later (pricing:read came after it).
+_SCOPES_AT_0013 = [
+    "ingest:events",
+    "ingest:limits",
+    "ingest:aggregates",
+    "query:read",
+    "admin:tokens",
+    "admin:corrections",
+    "admin:pricing",
+    "admin:retention",
+]
 
 revision: str = "0013"
 down_revision: str | None = "0012"
@@ -31,7 +43,7 @@ def upgrade() -> None:
     # Existing tokens keep working: grant them the full scope set. Using the
     # typed JSON column binds the value correctly on both SQLite and Postgres.
     tokens = sa.table("api_tokens", sa.column("scopes", _JSON))
-    op.execute(tokens.update().values(scopes=list(ALL_SCOPES)))
+    op.execute(tokens.update().values(scopes=list(_SCOPES_AT_0013)))
 
 
 def downgrade() -> None:

@@ -126,3 +126,30 @@ def test_revoked_and_unknown_tokens_return_uniform_401(
     assert unknown.status_code == 401
     # Uniform response: neither reveals whether a token/label exists (FR-SEC-010).
     assert revoked.json() == unknown.json()
+
+
+def test_pricing_read_token_reads_rate_cards_only(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    """pricing:read opens the rate cards and nothing that exposes usage."""
+    token = _make_token(client, auth, "gateway-pricing", ["pricing:read"])
+    assert client.get("/api/v2/pricing", headers=_bearer(token)).status_code == 200
+    for path in (
+        "/api/v2/providers",
+        "/api/v2/pricing/reports/unpriced",
+        "/api/v2/pricing/reports/unknown-models",
+    ):
+        assert client.get(path, headers=_bearer(token)).status_code == 403, path
+    assert (
+        client.post(
+            "/api/v2/ingest/events",
+            json={"schema_version": 2, "events": [_event()]},
+            headers=_bearer(token),
+        ).status_code
+        == 403
+    )
+    # query:read keeps reading the rate cards; a token with neither is refused.
+    reader = _make_token(client, auth, "reader", [QUERY_READ])
+    assert client.get("/api/v2/pricing", headers=_bearer(reader)).status_code == 200
+    ingest = _make_token(client, auth, "ingest", [INGEST_EVENTS])
+    assert client.get("/api/v2/pricing", headers=_bearer(ingest)).status_code == 403

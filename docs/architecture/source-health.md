@@ -69,6 +69,7 @@ Bearer tokens hold a least-privilege scope set (FR-INGEST-003, D-002/D-015):
 | `ingest:limits` | limit-snapshot ingest. |
 | `ingest:aggregates` | historical aggregate import. |
 | `query:read` | all read/query endpoints and the WebSocket stream. |
+| `pricing:read` | the rate cards only (`GET /api/v2/pricing`), not usage. |
 | `admin:tokens` | token and source administration. |
 | `admin:corrections` | final-over-final event corrections. |
 | `admin:pricing` | pricing administration (Task 64). |
@@ -76,6 +77,8 @@ Bearer tokens hold a least-privilege scope set (FR-INGEST-003, D-002/D-015):
 
 Least-privilege examples:
 
+- **Gateway pricing token** (aiproviderproxy): `["pricing:read"]` -- reads
+  the rate cards to price its own traffic, cannot read usage or ingest.
 - **Collector token**: `["ingest:events", "ingest:limits"]` -- ingests events and
   limit snapshots, cannot query.
 - **Gateway token** (aiProviderProxy): `["ingest:events"]`, usually with a source

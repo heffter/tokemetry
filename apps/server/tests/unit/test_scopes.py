@@ -37,3 +37,10 @@ def test_validate_empty_is_allowed() -> None:
 def test_full_set_validates() -> None:
     assert validate_scopes(ALL_SCOPES) == list(ALL_SCOPES)
     assert ADMIN_TOKENS in validate_scopes(ALL_SCOPES)
+
+
+def test_pricing_read_is_known_and_ordered_after_query_read() -> None:
+    from tokemetry_server.scopes import PRICING_READ, QUERY_READ
+
+    assert PRICING_READ == "pricing:read"
+    assert validate_scopes([PRICING_READ, QUERY_READ]) == [QUERY_READ, PRICING_READ]

@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tokemetry_server.api.auth import Principal, require_scopes
+from tokemetry_server.api.auth import Principal, require_any_scope, require_scopes
 from tokemetry_server.api.deps import get_session
 from tokemetry_server.api.v2.schemas import (
     ImportChangeOut,
@@ -32,7 +32,7 @@ from tokemetry_server.api.v2.schemas import (
 )
 from tokemetry_server.config import Settings
 from tokemetry_server.db import models
-from tokemetry_server.scopes import ADMIN_PRICING, QUERY_READ
+from tokemetry_server.scopes import ADMIN_PRICING, PRICING_READ, QUERY_READ
 from tokemetry_server.services.litellm_sync import (
     fetch_litellm_prices,
     import_rate_cards_from_data,
@@ -200,7 +200,7 @@ async def list_rate_cards_endpoint(
     unit_type: str | None = Query(default=None),
     active_on: date | None = Query(default=None),
     session: AsyncSession = Depends(get_session),
-    _: Principal = Depends(require_scopes(QUERY_READ)),
+    _: Principal = Depends(require_any_scope(QUERY_READ, PRICING_READ)),
 ) -> list[RateCardOut]:
     """List rate cards, filterable by grain and active-on date."""
     cards = await list_rate_cards(session, provider, native_model, unit_type, active_on)
