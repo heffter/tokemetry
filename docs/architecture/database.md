@@ -113,9 +113,14 @@ the backfill is verified (subtask 62.10).
   `tool_histogram` JSON columns and trace ids. Indexes cover the query and
   correlation dimensions: `ts_started`, `machine`, `session_id`, `native_model`,
   `logical_request_id`, `provider_request_id` (FR-EVENT-011), `outcome`,
-  `source_id`, and the three trace ids.
-- `usage_event_revisions` archives every superseded, conflicting, or corrected
-  state (`reason` one of `superseded`/`conflict`/`correction`) with its `payload`
+  `source_id`, and the three trace ids. Migration `0028` adds the nullable JSON
+  `source_ids`: every source that reported the row when a gateway's and the
+  transcript collector's reports of one request were merged (OQ-001, see
+  [event-model-v2.md](event-model-v2.md#cross-source-merge-oq-001)); NULL on
+  older rows means `source_id` alone, so no backfill is needed.
+- `usage_event_revisions` archives every superseded, conflicting, corrected, or
+  merge-replaced state (`reason` one of
+  `superseded`/`conflict`/`correction`/`merge`) with its `payload`
   snapshot, `actor`, and `ts`, indexed by `(provider, event_id)` for per-event
   history (FR-IDEMP-006). The revision engine (subtask 62.4) writes these.
 - `logical_requests` groups the attempts of one logical request (D-003),

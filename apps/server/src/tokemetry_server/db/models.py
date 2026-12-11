@@ -154,6 +154,11 @@ class UsageEventV2(Base):
     # (never replaces computed cost). Copied onto computed_costs at pricing time.
     observed_cost: Mapped[Decimal | None] = mapped_column(_MONEY)
     source_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    # Every source that reported this (provider, event_id), in contribution
+    # order (OQ-001 cross-source merge, services/source_merge.py); ``source_id``
+    # stays the primary report's source. NULL (rows written before migration
+    # 0028) means ``source_id`` alone.
+    source_ids: Mapped[list[int] | None] = mapped_column(JSONType)
     routing: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
     dimensions: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     extra: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
@@ -170,6 +175,8 @@ class UsageEventRevision(Base):
     admin correction -- the prior state is written here with a ``reason`` of
     ``superseded``, ``conflict``, or ``correction`` and the ``actor`` that
     caused it, so the full history of an event id is auditable (FR-IDEMP-006).
+    A cross-source merge that makes another source's report the primary
+    archives the replaced row with reason ``merge`` (OQ-001).
     Indexed by ``(provider, event_id)`` for per-event history lookups.
     """
 

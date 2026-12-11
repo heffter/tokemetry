@@ -62,13 +62,18 @@ class LogicalRequestService:
         summary = next(
             (row for row in rows if row.event_kind == "logical_request"), None
         )
-        if not attempts and summary is None:
-            return
-
-        aggregates = _aggregate(attempts, summary)
         record = await self._session.get(
             models.LogicalRequest, (provider, logical_request_id)
         )
+        if not attempts and summary is None:
+            # Its last row moved to another logical request (a cross-source
+            # merge adopted the gateway's id): drop the now-empty grouping
+            # rather than leave a stale attempt count behind.
+            if record is not None:
+                await self._session.delete(record)
+            return
+
+        aggregates = _aggregate(attempts, summary)
         if record is None:
             record = models.LogicalRequest(
                 provider=provider, logical_request_id=logical_request_id

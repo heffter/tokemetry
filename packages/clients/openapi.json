@@ -630,6 +630,13 @@
             "title": "Source",
             "type": "string"
           },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
           "span_id": {
             "anyOf": [
               {
@@ -695,7 +702,8 @@
           "trace_id",
           "span_id",
           "parent_span_id",
-          "agent_id"
+          "agent_id",
+          "sources"
         ],
         "title": "AttemptOut",
         "type": "object"

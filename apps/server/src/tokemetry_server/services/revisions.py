@@ -28,6 +28,16 @@ wire-compatible; the mode is explicit and tested rather than accidental.
 The ``admin:corrections`` scope required for a correction is enforced upstream
 at the API boundary (task 62.6); :func:`resolve` receives an already-validated
 ``correction`` flag.
+
+The state machine governs one source's report stream. When a *different*
+source reports an event id that already has a row -- an LLM gateway and the
+transcript collector both keyed by the provider request id -- the engine merges
+the two reports into the one row instead (OQ-001, :mod:`.source_merge`): one
+primary report keeps the token numbers, dimensions are coalesced with
+source-authority precedence on conflicts, and ``source_ids`` records every
+contributor. A merged row's own source keeps the state machine against the
+row's primary state, so its replays stay duplicates and a genuinely different
+final from it is still a conflict.
 """
 
 from __future__ import annotations
@@ -39,12 +49,18 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_core.usage_v2 import UsageEventV2
 
 from tokemetry_server.db import models
 from tokemetry_server.services.data_quality import DataQualityService
+from tokemetry_server.services.source_merge import (
+    Report,
+    contributing_sources,
+    incoming_is_primary,
+    merge_rows,
+)
 
 
 class Outcome(enum.StrEnum):
@@ -75,6 +91,8 @@ class RevisionReason(enum.StrEnum):
     SUPERSEDED = "superseded"
     CONFLICT = "conflict"
     CORRECTION = "correction"
+    #: Another source's report became the row's primary (OQ-001 merge).
+    MERGE = "merge"
 
 
 @dataclass(frozen=True)
@@ -244,10 +262,17 @@ def usage_event_v2_row(
 
 
 def _fingerprint_default(value: Any) -> str:
-    """JSON fallback: render datetimes as UTC ISO strings, others as ``str``."""
+    """JSON fallback: datetimes as UTC ISO strings, decimals normalized, else ``str``.
+
+    Decimals are normalized because a money column reads back padded to its
+    scale (``0.0012`` -> ``0.0012000000``); the same amount must fingerprint the
+    same either way.
+    """
     if isinstance(value, datetime):
         aware = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
         return aware.astimezone(UTC).isoformat()
+    if isinstance(value, Decimal):
+        return format(value.normalize(), "f")
     return str(value)
 
 
@@ -262,6 +287,12 @@ def row_fingerprint(row: dict[str, Any]) -> str:
     return json.dumps(row, sort_keys=True, default=_fingerprint_default)
 
 
+#: Ledger columns describing the merge rather than the reported state. They are
+#: left out of the reported row so a replay of one source's report still
+#: fingerprints equal to the row it produced.
+_MERGE_METADATA = frozenset({"source_ids"})
+
+
 def _row_from_orm(obj: models.UsageEventV2) -> dict[str, Any]:
     """Read every mapped column of an active row into a plain dict."""
     return {
@@ -270,10 +301,17 @@ def _row_from_orm(obj: models.UsageEventV2) -> dict[str, Any]:
     }
 
 
-def _jsonable_row(row: dict[str, Any]) -> dict[str, Any]:
-    """Render a row dict JSON-safe for the revision payload (datetimes to ISO)."""
+def _reported_row(obj: models.UsageEventV2) -> dict[str, Any]:
+    """The active row's reported state: every column except merge metadata."""
     return {
-        key: _fingerprint_default(value) if isinstance(value, datetime) else value
+        key: value for key, value in _row_from_orm(obj).items() if key not in _MERGE_METADATA
+    }
+
+
+def _jsonable_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Render a row dict JSON-safe for the revision payload (datetimes, decimals)."""
+    return {
+        key: _fingerprint_default(value) if isinstance(value, datetime | Decimal) else value
         for key, value in row.items()
     }
 
@@ -293,6 +331,17 @@ class RevisionEngine:
         """
         self._session = session
         self._dq = data_quality
+        self._touched: set[tuple[str, str]] = set()
+
+    @property
+    def touched_logical_requests(self) -> frozenset[tuple[str, str]]:
+        """Every ``(provider, logical_request_id)`` a write moved a row into or out of.
+
+        Callers recompute these logical requests after the batch: a merge or a
+        revision can change the row's ``logical_request_id``, and both the old
+        and the new grouping must reflect it.
+        """
+        return frozenset(self._touched)
 
     async def apply(
         self,
@@ -309,16 +358,33 @@ class RevisionEngine:
 
         Reads the active row, decides via :func:`resolve`, archives the prior
         state when superseding or correcting, writes the new active state, and
-        records a ``sequence_conflict`` data-quality event on a conflict.
+        records a ``sequence_conflict`` data-quality event on a conflict. Once
+        a row has a contributing source other than ``source_id``, the report is
+        merged into it instead (:meth:`_apply_merge`, OQ-001).
         """
         row = usage_event_v2_row(event, source_id=source_id, cost=cost)
         existing_obj = await self._session.get(
             models.UsageEventV2, (event.provider, event.event_id)
         )
 
+        if existing_obj is not None and source_id is not None:
+            contributors = contributing_sources(existing_obj.source_ids, existing_obj.source_id)
+            if contributors and contributors != [source_id]:
+                return await self._apply_merge(
+                    event,
+                    row,
+                    existing_obj,
+                    contributors,
+                    mode=mode,
+                    correction=correction,
+                    actor=actor,
+                    reason_text=reason_text,
+                    source_id=source_id,
+                )
+
         existing_state: EventState | None = None
         if existing_obj is not None:
-            existing_row = _row_from_orm(existing_obj)
+            existing_row = _reported_row(existing_obj)
             existing_state = EventState(
                 finality=existing_obj.finality,
                 sequence=existing_obj.sequence,
@@ -339,30 +405,143 @@ class RevisionEngine:
             self._archive(existing_obj, decision.archive_reason, actor, reason_text)
 
         if decision.write:
+            if source_id is not None:
+                row["source_ids"] = [source_id]
             if existing_obj is None:
                 self._session.add(models.UsageEventV2(**row))
             else:
+                self._touch(event.provider, existing_obj.logical_request_id)
                 for key, value in row.items():
                     setattr(existing_obj, key, value)
+            self._touch(event.provider, event.logical_request_id)
             # Replace the event's non-token billable units atomically. Skip the
             # delete for a fresh event with no units (the common case).
             if event.billable_units is not None or existing_obj is not None:
                 await self._replace_billable_units(event)
 
-        if decision.conflict and self._dq is not None:
-            await self._dq.record_safe(
-                "sequence_conflict",
-                f"{event.provider}/{event.event_id}",
-                event.ts_started,
-                detail={
-                    "incoming_finality": incoming_state.finality,
-                    "incoming_sequence": incoming_state.sequence,
-                    "existing_finality": existing_state.finality if existing_state else None,
-                    "existing_sequence": existing_state.sequence if existing_state else None,
-                },
-            )
+        if decision.conflict:
+            await self._record_conflict(event, incoming_state, existing_state)
 
         return decision.outcome
+
+    async def _apply_merge(
+        self,
+        event: UsageEventV2,
+        row: dict[str, Any],
+        existing_obj: models.UsageEventV2,
+        contributors: list[int],
+        *,
+        mode: ConflictMode,
+        correction: bool,
+        actor: str | None,
+        reason_text: str | None,
+        source_id: int,
+    ) -> Outcome:
+        """Merge a report into a row another source already reported (OQ-001).
+
+        The row's primary source keeps the revision state machine against the
+        primary state; any other source competes for primary by the keep-max
+        rule of :func:`incoming_is_primary`. Either way the dimensions of both
+        sides are merged by :func:`merge_rows`, and an unchanged result is a
+        ``duplicate`` so replays stay idempotent.
+        """
+        types = await self._source_types([*contributors, source_id])
+        incoming_type = str(event.source.type)
+        existing_row = _reported_row(existing_obj)
+        existing = Report(
+            row=existing_row,
+            source_types=frozenset(types[c] for c in contributors if c in types),
+            primary_type=types.get(existing_obj.source_id) if existing_obj.source_id else None,
+        )
+        incoming = Report(
+            row=row, source_types=frozenset({incoming_type}), primary_type=incoming_type
+        )
+        sources = contributors if source_id in contributors else [*contributors, source_id]
+        before = row_fingerprint({**existing_row, "source_ids": contributors})
+
+        archive_reason: RevisionReason | None
+        outcome = Outcome.UPDATED
+        if source_id == existing_obj.source_id:
+            merged = merge_rows(incoming, existing)
+            if row_fingerprint({**merged, "source_ids": sources}) == before:
+                return Outcome.DUPLICATE
+            incoming_state = EventState(
+                finality=str(event.finality),
+                sequence=event.sequence,
+                output_tokens=event.output_tokens,
+                fingerprint=row_fingerprint(row),
+            )
+            existing_state = EventState(
+                finality=existing_obj.finality,
+                sequence=existing_obj.sequence,
+                output_tokens=existing_obj.output_tokens,
+                fingerprint=row_fingerprint(existing_row),
+            )
+            decision = resolve(incoming_state, existing_state, mode, correction)
+            if not decision.write:
+                if decision.conflict:
+                    await self._record_conflict(event, incoming_state, existing_state)
+                return decision.outcome
+            primary_changed = True
+            archive_reason = decision.archive_reason
+            outcome = decision.outcome
+        elif incoming_is_primary(incoming, existing):
+            merged = merge_rows(incoming, existing)
+            primary_changed = True
+            archive_reason = RevisionReason.MERGE
+        else:
+            merged = merge_rows(existing, incoming)
+            primary_changed = False
+            archive_reason = None
+            if row_fingerprint({**merged, "source_ids": sources}) == before:
+                return Outcome.DUPLICATE
+
+        if archive_reason is not None:
+            self._archive(existing_obj, archive_reason, actor, reason_text)
+        self._touch(event.provider, existing_obj.logical_request_id)
+        for key, value in merged.items():
+            setattr(existing_obj, key, value)
+        existing_obj.source_ids = sources
+        self._touch(event.provider, existing_obj.logical_request_id)
+        if primary_changed:
+            # Billable units belong to the primary report, like the counters.
+            await self._replace_billable_units(event)
+        return outcome
+
+    async def _source_types(self, source_ids: list[int]) -> dict[int, str]:
+        """Map source ids to their registered type (``gateway``, ``collector``...)."""
+        result = await self._session.execute(
+            select(models.Source.id, models.Source.type).where(
+                models.Source.id.in_(set(source_ids))
+            )
+        )
+        return {int(source_id): str(kind) for source_id, kind in result.all()}
+
+    def _touch(self, provider: str, logical_request_id: str | None) -> None:
+        """Remember a logical request whose attempts a write may have changed."""
+        if logical_request_id is not None:
+            self._touched.add((provider, logical_request_id))
+
+    async def _record_conflict(
+        self,
+        event: UsageEventV2,
+        incoming_state: EventState,
+        existing_state: EventState | None,
+    ) -> None:
+        """Record a ``sequence_conflict`` data-quality event when a sink is set."""
+        if self._dq is None:
+            return
+        await self._dq.record_safe(
+            "sequence_conflict",
+            f"{event.provider}/{event.event_id}",
+            event.ts_started,
+            detail={
+                "incoming_finality": incoming_state.finality,
+                "incoming_sequence": incoming_state.sequence,
+                "existing_finality": existing_state.finality if existing_state else None,
+                "existing_sequence": existing_state.sequence if existing_state else None,
+            },
+        )
 
     async def _replace_billable_units(self, event: UsageEventV2) -> None:
         """Delete an event's stored billable units and insert its current ones."""

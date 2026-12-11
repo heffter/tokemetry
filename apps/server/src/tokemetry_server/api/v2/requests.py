@@ -70,11 +70,19 @@ async def attempts_endpoint(
         return csv_response(
             "attempts.csv",
             tuple(f.name for f in dataclasses.fields(AttemptRow)),
-            (dataclasses.astuple(a) for a in page.items),
+            (_csv_values(a) for a in page.items),
         )
     return AttemptsResponse(
         attempts=[AttemptOut(**dataclasses.asdict(a)) for a in page.items],
         next_cursor=page.next_cursor,
+    )
+
+
+def _csv_values(attempt: AttemptRow) -> tuple[object, ...]:
+    """An attempt's CSV cells; the ``sources`` list becomes one ``;``-joined cell."""
+    return tuple(
+        ";".join(value) if isinstance(value, tuple) else value
+        for value in dataclasses.astuple(attempt)
     )
 
 

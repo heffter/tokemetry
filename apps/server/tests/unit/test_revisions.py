@@ -155,8 +155,13 @@ class TestResolveKeepMax:
 
 class TestProjection:
     def test_row_matches_table_columns(self) -> None:
+        # source_ids is merge bookkeeping the revision engine sets (OQ-001); the
+        # projection leaves it out so a source's replay fingerprints equal.
         row = usage_event_v2_row(_wire_event())
-        assert set(row) == {c.name for c in models.UsageEventV2.__table__.columns}
+        assert "source_ids" not in row
+        assert set(row) | {"source_ids"} == {
+            c.name for c in models.UsageEventV2.__table__.columns
+        }
 
     def test_timestamps_normalized_to_utc(self) -> None:
         plus_two = timezone(timedelta(hours=2))

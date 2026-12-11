@@ -1667,6 +1667,8 @@ export interface components {
             session_id: string | null;
             /** Source */
             source: string;
+            /** Sources */
+            sources: string[];
             /** Span Id */
             span_id: string | null;
             /** Success */
