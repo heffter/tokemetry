@@ -210,6 +210,11 @@ class ImportChangeOut(BaseModel):
     unit_type: str
     priority: int
     new_price: Decimal | None = None
+    #: The date the written card is effective from (the import date, or a new
+    #: model's first recorded usage).
+    effective_from: date | None = None
+    #: Why the row was classified as it was, when that is not obvious.
+    reason: str | None = None
 
 
 class ImportResponse(BaseModel):

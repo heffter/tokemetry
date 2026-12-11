@@ -2115,6 +2115,8 @@ export interface components {
         ImportChangeOut: {
             /** Action */
             action: string;
+            /** Effective From */
+            effective_from?: string | null;
             /** Native Model */
             native_model: string;
             /** New Price */
@@ -2123,6 +2125,8 @@ export interface components {
             priority: number;
             /** Provider */
             provider: string;
+            /** Reason */
+            reason?: string | null;
             /** Unit Type */
             unit_type: string;
         };

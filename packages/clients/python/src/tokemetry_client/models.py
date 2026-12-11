@@ -539,10 +539,12 @@ class ImportChangeOut(BaseModel):
         extra='forbid',
     )
     action: Annotated[str, Field(title='Action')]
+    effective_from: Annotated[date_aliased | None, Field(title='Effective From')] = None
     native_model: Annotated[str, Field(title='Native Model')]
     new_price: Annotated[NewPrice | None, Field(title='New Price')] = None
     priority: Annotated[int, Field(title='Priority')]
     provider: Annotated[str, Field(title='Provider')]
+    reason: Annotated[str | None, Field(title='Reason')] = None
     unit_type: Annotated[str, Field(title='Unit Type')]
 
 

@@ -13,6 +13,15 @@ price closes the prior open row with ``effective_to = effective_from - 1 day``
 and opens a new row effective from the import date. A row whose stored current
 card is already effective on or after the import date is reported as a conflict
 and left untouched, rather than silently overwriting that period.
+
+A model's first-ever card on a grain is the exception to "effective from the
+import date". LiteLLM carries no release dates, so a model that was used
+before its first import would stay unpriced for all of that usage. When a grain
+has never had a card, open or closed, and the model has recorded usage before
+the import date, the new card is effective from the date of that first usage.
+A grain with an earlier closed card is never backdated: that gap was set on
+purpose. The backdated date is part of the diff and its digest, so the dry run
+shows exactly what apply writes.
 """
 
 from __future__ import annotations
@@ -23,7 +32,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_core.pricing.sources.rate_card import RateCardRow
 
@@ -54,6 +63,9 @@ class RateCardChange:
     old_card_id: int | None
     close_effective_to: date | None
     reason: str | None = None
+    #: The date the written card is effective from: the import date, or the
+    #: model's first recorded usage for a grain that never had a card.
+    effective_from: date | None = None
 
 
 @dataclass(frozen=True)
@@ -121,12 +133,51 @@ async def _current_open_card(
     return (await session.execute(stmt)).scalars().first()
 
 
+async def _grain_has_any_card(session: AsyncSession, row: RateCardRow) -> bool:
+    """Whether ``row``'s grain has ever had a card, open or closed."""
+    card = models.RateCard
+    stmt = select(card.id).where(
+        card.provider == row.provider,
+        card.native_model == row.native_model,
+        card.unit_type == row.unit_type,
+        card.mode == row.mode,
+        card.priority == row.priority,
+        card.service_tier == row.service_tier
+        if row.service_tier is not None
+        else card.service_tier.is_(None),
+        card.context_bracket == row.context_bracket
+        if row.context_bracket is not None
+        else card.context_bracket.is_(None),
+    ).limit(1)
+    return (await session.execute(stmt)).first() is not None
+
+
+async def _first_usage_date(
+    session: AsyncSession, provider: str, native_model: str
+) -> date | None:
+    """The UTC date of the model's earliest recorded usage, if any."""
+    event = models.UsageEventV2
+    first = (
+        await session.execute(
+            select(func.min(event.ts_started)).where(
+                event.provider == provider, event.native_model == native_model
+            )
+        )
+    ).scalar_one_or_none()
+    if first is None:
+        return None
+    if first.tzinfo is not None:
+        first = first.astimezone(UTC)
+    return first.date()
+
+
 def _change(
     row: RateCardRow,
     action: str,
     old_card_id: int | None,
     close_effective_to: date | None,
     reason: str | None = None,
+    effective_from: date | None = None,
 ) -> RateCardChange:
     """Build a change record from an incoming row and a decided action."""
     return RateCardChange(
@@ -139,6 +190,7 @@ def _change(
         old_card_id=old_card_id,
         close_effective_to=close_effective_to,
         reason=reason,
+        effective_from=effective_from or row.effective_from,
     )
 
 
@@ -178,6 +230,9 @@ def _digest(changes: tuple[RateCardChange, ...]) -> str:
                 change.close_effective_to.isoformat()
                 if change.close_effective_to is not None
                 else None,
+                change.effective_from.isoformat()
+                if change.effective_from is not None
+                else None,
             ]
             for change in sorted(
                 changes,
@@ -194,20 +249,38 @@ async def compute_import_diff(
 ) -> ImportDiff:
     """Diff an incoming rate-card set against the stored cards (no persistence)."""
     changes: list[RateCardChange] = []
+    first_usage: dict[tuple[str, str], date | None] = {}
     for row in rows:
         existing = await _current_open_card(session, row)
-        changes.append(_classify(row, existing, effective_from))
+        change = _classify(row, existing, effective_from)
+        if change.action == ACTION_NEW and not await _grain_has_any_card(session, row):
+            key = (row.provider, row.native_model)
+            if key not in first_usage:
+                first_usage[key] = await _first_usage_date(session, *key)
+            first = first_usage[key]
+            if first is not None and first < row.effective_from:
+                change = _change(
+                    row,
+                    ACTION_NEW,
+                    None,
+                    None,
+                    reason="first card for this model: effective from its first recorded usage",
+                    effective_from=first,
+                )
+        changes.append(change)
     ordered = tuple(changes)
     return ImportDiff(changes=ordered, digest=_digest(ordered))
 
 
-def _to_rate_card(row: RateCardRow, now: datetime) -> models.RateCard:
+def _to_rate_card(
+    row: RateCardRow, now: datetime, effective_from: date | None = None
+) -> models.RateCard:
     """Map an incoming row onto a new ``rate_cards`` ORM row."""
     return models.RateCard(
         provider=row.provider,
         native_model=row.native_model,
         unit_type=row.unit_type,
-        effective_from=row.effective_from,
+        effective_from=effective_from or row.effective_from,
         effective_to=None,
         currency=row.currency,
         region=row.region,
@@ -247,7 +320,7 @@ async def apply_import(
     applied_new = applied_superseded = conflicts = unchanged = 0
     for row, change in zip(rows, diff.changes, strict=True):
         if change.action == ACTION_NEW:
-            session.add(_to_rate_card(row, stamp))
+            session.add(_to_rate_card(row, stamp, change.effective_from))
             applied_new += 1
         elif change.action == ACTION_SUPERSEDED:
             await session.execute(

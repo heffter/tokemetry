@@ -98,6 +98,16 @@ writing an audit entry. A stored card already effective on the import date is a
 conflict, left untouched -- **past effective periods are never rewritten**
 (FR-PRICE-016). `POST /api/v2/pricing/import?dry_run=` drives it (admin:pricing).
 
+New cards are effective from the import date, with one exception. LiteLLM
+carries no release dates, so a model used before its first import would stay
+unpriced for all of that usage. When a grain has never had a card, open or
+closed, and the model has recorded usage before the import date, the new card
+is effective from the UTC date of the model's first usage instead. The change
+carries that `effective_from` and a `reason`, and both are part of the digest,
+so the dry run shows exactly what apply writes. A grain with an earlier closed
+card is not backdated: that gap was set deliberately. Repricing the backdated
+range afterwards (`POST /api/v2/pricing/reprice`) prices the earlier events.
+
 ## Repricing, reversibility, and pricing_version
 
 `pricing_version` is an `app_settings` counter; `resolve_rate` and the cost

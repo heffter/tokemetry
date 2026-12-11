@@ -137,6 +137,8 @@ current pricing-state version. See
 - `POST /api/v2/pricing/import?dry_run=true|false` -- diff a LiteLLM + curated
   price set (dry run returns the structured diff and a `digest`); apply with
   `dry_run=false` and that `digest` (`409` if the stored rates changed).
+  Each change reports the `effective_from` its card gets and, when a new
+  model's first card is backdated to its first recorded usage, a `reason`.
 - `POST /api/v2/pricing/reprice` / `POST /api/v2/pricing/revert` -- recompute a
   time range under a new pricing version, retaining prior rows, or re-activate a
   named prior version.

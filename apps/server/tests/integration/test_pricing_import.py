@@ -165,3 +165,70 @@ async def test_apply_rejects_a_stale_digest(async_session: AsyncSession) -> None
         await apply_import(
             async_session, rows, _IMPORT_DATE, diff.digest, "admin", "src", _NOW
         )
+
+
+async def _seed_usage(session: AsyncSession, model: str, ts: datetime) -> None:
+    from conftest import make_v1_event
+
+    session.add(
+        make_v1_event(provider="anthropic", event_id=f"e-{model}-{ts.date()}", model=model, ts=ts)
+    )
+    await session.flush()
+
+
+async def test_first_card_for_a_used_model_starts_at_its_first_usage(
+    async_session: AsyncSession,
+) -> None:
+    # A model used before its first price import would otherwise stay
+    # unpriced for every event before the import date.
+    await _seed_usage(async_session, "claude-sonnet-4-5", datetime(2026, 5, 3, 9, tzinfo=UTC))
+    await _seed_usage(async_session, "claude-sonnet-4-5", datetime(2026, 6, 1, 9, tzinfo=UTC))
+    await async_session.commit()
+
+    rows = [_row("0.000005")]
+    diff = await compute_import_diff(async_session, rows, _IMPORT_DATE)
+    (change,) = diff.changes
+    assert change.action == "new"
+    assert change.effective_from == date(2026, 5, 3)
+    assert change.reason is not None and "first recorded usage" in change.reason
+
+    await apply_import(async_session, rows, _IMPORT_DATE, diff.digest, "admin", "src", _NOW)
+    await async_session.commit()
+    (card,) = await _cards(async_session)
+    assert card.effective_from == date(2026, 5, 3) and card.effective_to is None
+
+
+async def test_unused_new_model_starts_at_the_import_date(async_session: AsyncSession) -> None:
+    await _seed_usage(async_session, "claude-opus-4-6", datetime(2026, 5, 3, 9, tzinfo=UTC))
+    await async_session.commit()
+
+    diff = await compute_import_diff(async_session, [_row("0.000005")], _IMPORT_DATE)
+    (change,) = diff.changes
+    assert change.effective_from == _IMPORT_DATE
+    assert change.reason is None
+
+
+async def test_a_model_with_an_earlier_closed_card_is_not_backdated(
+    async_session: AsyncSession,
+) -> None:
+    # A closed card means the model was priced before: the gap is deliberate
+    # and must not be overwritten (FR-PRICE-016).
+    await _seed_card(
+        async_session, "0.000004", effective_from=date(2026, 1, 1), effective_to=date(2026, 3, 31)
+    )
+    await _seed_usage(async_session, "claude-sonnet-4-5", datetime(2026, 2, 1, 9, tzinfo=UTC))
+    await async_session.commit()
+
+    diff = await compute_import_diff(async_session, [_row("0.000005")], _IMPORT_DATE)
+    (change,) = diff.changes
+    assert change.action == "new"
+    assert change.effective_from == _IMPORT_DATE
+
+
+async def test_backdating_changes_the_digest(async_session: AsyncSession) -> None:
+    rows = [_row("0.000005")]
+    before = await compute_import_diff(async_session, rows, _IMPORT_DATE)
+    await _seed_usage(async_session, "claude-sonnet-4-5", datetime(2026, 5, 3, 9, tzinfo=UTC))
+    await async_session.commit()
+    after = await compute_import_diff(async_session, rows, _IMPORT_DATE)
+    assert before.digest != after.digest

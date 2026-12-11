@@ -51,6 +51,11 @@ def test_dry_run_returns_diff_and_digest(client: TestClient, auth: dict[str, str
     assert len(body["digest"]) == 64
     assert body["new"] > 0  # anthropic + openai + curated zai rows
     assert body["changes"], "the structured diff lists the changes"
+    # Each change says when its card takes effect: the import date on an
+    # empty ledger, since no model has earlier usage to backdate to.
+    dates = {change["effective_from"] for change in body["changes"]}
+    assert len(dates) == 1 and None not in dates
+    assert all(change["reason"] is None for change in body["changes"])
 
 
 def test_apply_with_digest_persists_and_is_then_idempotent(

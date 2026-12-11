@@ -89,6 +89,8 @@ def _change_out(change: RateCardChange) -> ImportChangeOut:
         unit_type=change.unit_type,
         priority=change.priority,
         new_price=change.new_price,
+        effective_from=change.effective_from,
+        reason=change.reason,
     )
 
 
