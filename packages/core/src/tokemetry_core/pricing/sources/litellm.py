@@ -15,6 +15,7 @@ explicit cache price, so a model's emitted units always carry a rate.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from datetime import date, datetime
 from decimal import Decimal
@@ -41,9 +42,34 @@ _UNIT_SOURCE: dict[str, tuple[str, Decimal | None]] = {
     ),
 }
 
-#: LiteLLM providers this transform imports (Z.ai is not in LiteLLM; it comes
-#: from the curated official source).
-DEFAULT_LITELLM_PROVIDERS: tuple[str, ...] = ("anthropic", "openai")
+#: LiteLLM provider -> (Tokemetry provider, key prefix LiteLLM uses for it).
+#: Gemini API and Z.ai entries are keyed ``gemini/<model>`` and ``zai/<model>``;
+#: the prefix is stripped so rows carry the id clients report. Gemini maps to
+#: ``google``, the provider id gateways (aiProviderProxy) report for it.
+_PROVIDER_IMPORTS: dict[str, tuple[str, str]] = {
+    "anthropic": ("anthropic", ""),
+    "openai": ("openai", ""),
+    "gemini": ("google", "gemini/"),
+    "zai": ("zai", "zai/"),
+}
+
+#: LiteLLM providers this transform imports. Curated official rows (Z.ai, Amazon
+#: Ergo) carry a higher priority and win at the same grain.
+DEFAULT_LITELLM_PROVIDERS: tuple[str, ...] = tuple(_PROVIDER_IMPORTS)
+
+#: A platform alias of a canonical id: a vendor or region prefix ending in a dot
+#: before a letter (``anthropic.claude-...``, ``us.anthropic.claude-...``). A dot
+#: inside a version number (``gpt-5.5``, ``glm-5.2``) is not one.
+_PLATFORM_ALIAS = re.compile(r"^[a-z][a-z0-9-]*\.[a-z]")
+
+
+def _canonical_id(model_id: str, prefix: str) -> str | None:
+    """Return the provider's canonical model id, or None for a platform alias."""
+    if prefix and model_id.startswith(prefix):
+        model_id = model_id[len(prefix) :]
+    if "/" in model_id or _PLATFORM_ALIAS.match(model_id):
+        return None
+    return model_id
 
 
 def _per_token(value: Any) -> Decimal | None:
@@ -69,8 +95,9 @@ def rate_cards_from_litellm(
 
     Returns:
         One row per (model, emitted unit type) for models that carry both an
-        input and output price. Platform-prefixed ids (Bedrock ``anthropic....``)
-        are skipped; only the provider's canonical ids are imported.
+        input and output price. Platform aliases (Bedrock ``anthropic....``,
+        other platforms' ``vertex_ai/...``) are skipped; only the provider's
+        canonical ids are imported, under the Tokemetry provider id.
     """
     registry = default_v2_pricing_registry()
     wanted = set(providers)
@@ -78,11 +105,13 @@ def rate_cards_from_litellm(
     for model_id, entry in data.items():
         if not isinstance(entry, dict):
             continue
-        provider = entry.get("litellm_provider")
-        if provider not in wanted:
+        source_provider = entry.get("litellm_provider")
+        if source_provider not in wanted or source_provider not in _PROVIDER_IMPORTS:
             continue
-        if "." in model_id or "/" in model_id:
-            continue  # platform-prefixed alias of a canonical id
+        provider, prefix = _PROVIDER_IMPORTS[source_provider]
+        native_model = _canonical_id(model_id, prefix)
+        if native_model is None:
+            continue
         input_price = _per_token(entry.get("input_cost_per_token"))
         output_price = _per_token(entry.get("output_cost_per_token"))
         if input_price is None or output_price is None:
@@ -99,7 +128,7 @@ def rate_cards_from_litellm(
             rows.append(
                 RateCardRow(
                     provider=provider,
-                    native_model=model_id,
+                    native_model=native_model,
                     unit_type=unit_type,
                     effective_from=effective_from,
                     unit_price=price,

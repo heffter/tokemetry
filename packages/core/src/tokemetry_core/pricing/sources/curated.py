@@ -1,9 +1,10 @@
 """Curated official price source (FR-PRICE-021).
 
-Hand-verified per-token prices for models LiteLLM does not cover (notably Z.ai's
-GLM family, which is absent from the LiteLLM database, and Amazon Ergo, which is
-served only through Bedrock inference profiles) or where the official
-provider price should override the community mirror. Rows carry ``source
+Hand-verified per-token prices for models LiteLLM does not cover (older Z.ai
+GLM models; current ones such as ``glm-5.2`` now come from LiteLLM's ``zai``
+entries, and Amazon Ergo, which is served only through Bedrock inference
+profiles) or where the official provider price should override the community
+mirror. Rows carry ``source
 "official"`` and a higher ``priority`` than ``litellm`` rows, so the rate
 resolver prefers them at the same grain (FR-PRICE-004 precedence). This is a
 maintained snapshot -- like the v1 default price rows -- that operators update as
