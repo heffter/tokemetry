@@ -1,5 +1,7 @@
 """HTTP tests for the alert rules API."""
 
+from datetime import UTC, datetime, timedelta
+
 from fastapi.testclient import TestClient
 
 _RULE = {
@@ -57,9 +59,7 @@ def test_rule_crud(client: TestClient, auth: dict[str, str]) -> None:
 
 
 def test_invalid_kind_rejected(client: TestClient, auth: dict[str, str]) -> None:
-    response = client.post(
-        "/api/v1/alerts", json={**_RULE, "kind": "bogus"}, headers=auth
-    )
+    response = client.post("/api/v1/alerts", json={**_RULE, "kind": "bogus"}, headers=auth)
     assert response.status_code == 422
 
 
@@ -75,7 +75,8 @@ def test_update_unknown_404(client: TestClient, auth: dict[str, str]) -> None:
 
 def test_evaluate_and_events(client: TestClient, auth: dict[str, str]) -> None:
     client.post("/api/v1/alerts", json=_RULE, headers=auth)
-    # Seed a breaching limit snapshot so the rule fires.
+    # Seed a fresh breaching limit snapshot so the rule fires (a reading older
+    # than its window period is ignored as stale).
     client.post(
         "/api/v1/ingest/limits",
         json={
@@ -83,7 +84,7 @@ def test_evaluate_and_events(client: TestClient, auth: dict[str, str]) -> None:
             "snapshots": [
                 {
                     "provider": "anthropic",
-                    "ts": "2026-07-09T15:00:00+00:00",
+                    "ts": (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
                     "window_kind": "five_hour",
                     "utilization_pct": 92.0,
                 }

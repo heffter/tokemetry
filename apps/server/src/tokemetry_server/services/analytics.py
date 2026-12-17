@@ -65,8 +65,17 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-async def current_limits(session: AsyncSession) -> list[models.LimitSnapshot]:
-    """Return the most recent snapshot for each (provider, window_kind)."""
+async def current_limits(
+    session: AsyncSession, now: datetime | None = None
+) -> list[models.LimitSnapshot]:
+    """Return the most recent snapshot for each (provider, window_kind).
+
+    With ``now``, a snapshot older than its own window period is dropped: it
+    cannot describe the current window (it has reset at least once since), and
+    rolling its reset forward would present an old utilization as live. This
+    happens when a provider stops reporting a window, e.g. Anthropic's
+    ``five_hour`` from 2026-12-12. Windows of unknown period are kept.
+    """
     limit = models.LimitSnapshot
     latest = (
         select(
@@ -86,7 +95,14 @@ async def current_limits(session: AsyncSession) -> list[models.LimitSnapshot]:
         ),
     )
     result = await session.execute(statement)
-    return list(result.scalars())
+    snapshots = list(result.scalars())
+    if now is None:
+        return snapshots
+    return [
+        s
+        for s in snapshots
+        if (period := _WINDOW_PERIOD.get(s.window_kind)) is None or now - _as_utc(s.ts) <= period
+    ]
 
 
 async def limits_history(
@@ -199,9 +215,7 @@ async def _block_anchor(session: AsyncSession, fallback: datetime) -> datetime:
     return _as_utc(reset) if reset is not None else fallback
 
 
-async def blocks(
-    session: AsyncSession, start: datetime, end: datetime
-) -> list[Block]:
+async def blocks(session: AsyncSession, start: datetime, end: datetime) -> list[Block]:
     """Reconstruct 5-hour usage blocks over a time range.
 
     Blocks are aligned to the most recent official five_hour reset time when

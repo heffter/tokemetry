@@ -151,7 +151,7 @@ async def _limit_pct(
     window = rule.window_kind or "five_hour"
     filters = filters_from_config(rule.config)
     scoped = ["provider"] if filters.provider else []
-    for snapshot in await analytics.current_limits(session):
+    for snapshot in await analytics.current_limits(session, now):
         if snapshot.window_kind != window:
             continue
         if filters.provider and snapshot.provider not in filters.provider:

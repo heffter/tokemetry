@@ -57,9 +57,7 @@ router = APIRouter(prefix="/api/v1", tags=["query"])
 _DEFAULT_DAYS = 30
 
 
-def _default_range(
-    date_from: date | None, date_to: date | None
-) -> tuple[date, date]:
+def _default_range(date_from: date | None, date_to: date | None) -> tuple[date, date]:
     """Resolve a (start, end) day range with a 30-day default."""
     end = date_to if date_to is not None else datetime.now(UTC).date()
     start = date_from if date_from is not None else end - timedelta(days=_DEFAULT_DAYS)
@@ -117,7 +115,7 @@ async def summary_now(
     """Return the dashboard front-page summary."""
     now = datetime.now(UTC)
     today = now.date()
-    limits = await analytics.current_limits(session)
+    limits = await analytics.current_limits(session, now)
     burn = await analytics.token_burn_rate(session, now=now)
     prediction = await analytics.predict_exhaustion(session, now=now)
     by_model = await queries.usage_grouped(session, "model", today, today)
@@ -178,6 +176,8 @@ async def limits_current(
 ) -> list[LimitOut]:
     """Return the latest snapshot for each limit window."""
     now = datetime.now(UTC)
+    # The raw latest-per-window view (v1 contract): every window, with its age
+    # and derived-reset flag, so a client can judge staleness itself.
     return [_limit_out(item, now) for item in await analytics.current_limits(session)]
 
 
@@ -263,9 +263,7 @@ async def sessions(
             total_tokens=item.total_tokens,
             cost_usd=item.cost_usd,
         )
-        for item in await queries.list_sessions(
-            session, limit, settings.project_root_markers
-        )
+        for item in await queries.list_sessions(session, limit, settings.project_root_markers)
     ]
 
 
@@ -277,9 +275,7 @@ async def session_detail(
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> SessionDetailOut:
     """Return one session's event series and efficiency stats (metadata only)."""
-    detail = await queries.session_detail(
-        session, session_id, settings.project_root_markers
-    )
+    detail = await queries.session_detail(session, session_id, settings.project_root_markers)
     if detail is None:
         raise HTTPException(status_code=404, detail="unknown session")
     return SessionDetailOut(
@@ -347,9 +343,7 @@ async def optimization_report_export(
     sessions = None
     anomalies = None
     if size == "full":
-        sessions = await queries.list_sessions(
-            session, report_export.FULL_SESSION_LIMIT, roots
-        )
+        sessions = await queries.list_sessions(session, report_export.FULL_SESSION_LIMIT, roots)
         anomalies = (await insights.detect_anomalies(session, roots)).anomalies
 
     markdown = report_export.render_report_markdown(

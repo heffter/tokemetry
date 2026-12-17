@@ -77,9 +77,7 @@ async def _filtered_burn_rate(
 def _limit_live(
     snapshot: models.LimitSnapshot, burn_per_min: float, now: datetime
 ) -> ProviderLimitLive:
-    resets_at, _ = analytics.roll_reset_forward(
-        snapshot.window_kind, snapshot.resets_at, now
-    )
+    resets_at, _ = analytics.roll_reset_forward(snapshot.window_kind, snapshot.resets_at, now)
     remaining = snapshot.remaining
     unit = snapshot.unit
     predicted: datetime | None = None
@@ -111,7 +109,7 @@ async def build_live_overview(
     """Build the filtered live overview at ``now``."""
     burn = await _filtered_burn_rate(session, filters, now, burn_window_minutes)
 
-    limits = await analytics.current_limits(session)
+    limits = await analytics.current_limits(session, now)
     if filters.provider is not None:
         limits = [lim for lim in limits if lim.provider == filters.provider]
     provider_limits = sorted(

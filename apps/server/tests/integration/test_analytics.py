@@ -65,6 +65,29 @@ async def test_current_limits_returns_latest(async_session: AsyncSession) -> Non
     assert set(by_kind) == {"five_hour", "seven_day"}
 
 
+async def test_current_limits_drops_windows_older_than_their_period(
+    async_session: AsyncSession,
+) -> None:
+    # Anthropic stopped reporting five_hour: its last reading is 5 days old.
+    await _add_snapshot(async_session, _NOW - timedelta(days=5), 37.0)
+    await _add_snapshot(async_session, _NOW - timedelta(days=1), 41.0, window_kind="seven_day")
+    await _add_snapshot(
+        async_session, _NOW - timedelta(days=30), 9.0, window_kind="requests_per_minute"
+    )
+    await async_session.commit()
+
+    kinds = {s.window_kind for s in await analytics.current_limits(async_session, _NOW)}
+    # five_hour is past its 5 h period; seven_day is within 7 d; unknown kinds stay.
+    assert kinds == {"seven_day", "requests_per_minute"}
+    # A reading just inside the period is still current.
+    await _add_snapshot(async_session, _NOW - timedelta(hours=4, minutes=59), 12.0)
+    await async_session.commit()
+    kinds = {s.window_kind for s in await analytics.current_limits(async_session, _NOW)}
+    assert "five_hour" in kinds
+    # Without now (history callers), nothing is filtered.
+    assert len(await analytics.current_limits(async_session)) == 3
+
+
 async def test_token_burn_rate(async_session: AsyncSession) -> None:
     await _add_event(async_session, "e1", _NOW - timedelta(minutes=10), 600)
     await _add_event(async_session, "e2", _NOW - timedelta(minutes=5), 600)
