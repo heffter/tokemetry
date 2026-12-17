@@ -7,10 +7,9 @@ that caused systematic undercounting in other tools.
 
 import json
 from pathlib import Path
-
-import pytest
 from typing import Any
 
+import pytest
 from tokemetry_core.models import SourceFile
 from tokemetry_core.providers.claude_code import ClaudeCodeJsonlSource, provider_for_model
 
