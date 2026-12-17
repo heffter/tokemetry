@@ -75,6 +75,7 @@ def _bucket_out(bucket: queries.UsageBucket) -> UsageBucketOut:
         cache_write_long_tokens=bucket.cache_write_long_tokens,
         total_tokens=bucket.total_tokens,
         cost_usd=bucket.cost_usd,
+        subscription_value_usd=bucket.subscription_value_usd,
     )
 
 
@@ -121,6 +122,11 @@ async def summary_now(
     by_model = await queries.usage_grouped(session, "model", today, today)
     total_tokens = sum(bucket.total_tokens for bucket in by_model)
     costs = [bucket.cost_usd for bucket in by_model if bucket.cost_usd is not None]
+    sub_values = [
+        bucket.subscription_value_usd
+        for bucket in by_model
+        if bucket.subscription_value_usd is not None
+    ]
 
     return SummaryNow(
         now=now,
@@ -142,6 +148,7 @@ async def summary_now(
         today=TodaySummary(
             total_tokens=total_tokens,
             cost_usd=sum(costs, Decimal("0")) if costs else None,
+            subscription_value_usd=sum(sub_values, Decimal("0")) if sub_values else None,
             by_model=[_bucket_out(bucket) for bucket in by_model],
         ),
     )
@@ -458,19 +465,24 @@ async def cost(
     """Return total cost over a range and the subscription value multiple."""
     start, end = _default_range(date_from, date_to)
     total = await queries.total_cost(session, start, end)
+    sub_value = await queries.total_subscription_value(session, start, end)
     monthly = settings.subscription_monthly_usd
     days = (end - start).days + 1
     multiple: float | None = None
+    sub_multiple: float | None = None
     if monthly:
         prorated = monthly * days / 30.0
         if prorated > 0:
             multiple = float(total) / prorated
+            sub_multiple = float(sub_value) / prorated
     return CostResponse(
         start=start,
         end=end,
         total_cost_usd=total,
         subscription_monthly_usd=monthly,
         value_multiple=multiple,
+        subscription_value_usd=sub_value,
+        subscription_value_multiple=sub_multiple,
     )
 
 

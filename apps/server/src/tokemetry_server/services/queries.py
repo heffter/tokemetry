@@ -42,6 +42,9 @@ class UsageBucket:
     cache_write_long_tokens: int
     total_tokens: int
     cost_usd: Decimal | None
+    #: Subscription-equivalent value (FR-COST-012), kept apart from cost_usd
+    #: (actual spend) and never added to it (D-007).
+    subscription_value_usd: Decimal | None = None
 
 
 def _rollup_totals() -> list[object]:
@@ -55,6 +58,7 @@ def _rollup_totals() -> list[object]:
         func.coalesce(func.sum(rollup.cache_write_long_tokens), 0),
         func.coalesce(func.sum(rollup.total_tokens), 0),
         func.sum(rollup.cost_usd),
+        func.sum(rollup.subscription_value_usd),
     ]
 
 
@@ -69,6 +73,7 @@ def _bucket_from_row(key: str, row: Sequence[Any]) -> UsageBucket:
         cache_write_long_tokens=int(row[4] or 0),
         total_tokens=int(row[5] or 0),
         cost_usd=row[6] if row[6] is None else Decimal(str(row[6])),
+        subscription_value_usd=(None if len(row) < 8 or row[7] is None else Decimal(str(row[7]))),
     )
 
 
@@ -221,9 +226,7 @@ async def overview(session: AsyncSession) -> Overview:
     event = models.UsageEvent
     sessions = (
         await session.execute(
-            select(func.count(func.distinct(event.session_id))).where(
-                event.session_id.is_not(None)
-            )
+            select(func.count(func.distinct(event.session_id))).where(event.session_id.is_not(None))
         )
     ).scalar_one()
     machines = (
@@ -246,9 +249,22 @@ async def overview(session: AsyncSession) -> Overview:
     )
 
 
-async def total_cost(
-    session: AsyncSession, start: date, end: date
-) -> Decimal:
+async def total_subscription_value(session: AsyncSession, start: date, end: date) -> Decimal:
+    """Return the summed subscription-equivalent value over a day range."""
+    statement = _apply_rollup_filters(
+        select(func.sum(models.DailyRollup.subscription_value_usd)),
+        start,
+        end,
+        None,
+        None,
+        None,
+        None,
+    )
+    value = (await session.execute(statement)).scalar_one_or_none()
+    return Decimal("0") if value is None else Decimal(str(value))
+
+
+async def total_cost(session: AsyncSession, start: date, end: date) -> Decimal:
     """Return the summed known cost over a day range (0 if none)."""
     statement = _apply_rollup_filters(
         select(func.sum(models.DailyRollup.cost_usd)), start, end, None, None, None, None

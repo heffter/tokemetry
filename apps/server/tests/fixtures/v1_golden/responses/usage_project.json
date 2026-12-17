@@ -8,6 +8,7 @@
       "input_tokens": 1000,
       "key": "Foo",
       "output_tokens": 60,
+      "subscription_value_usd": null,
       "total_tokens": 1060
     },
     {
@@ -18,6 +19,7 @@
       "input_tokens": 0,
       "key": "",
       "output_tokens": 0,
+      "subscription_value_usd": null,
       "total_tokens": 188456
     },
     {
@@ -28,6 +30,7 @@
       "input_tokens": 300,
       "key": "proj-b",
       "output_tokens": 50,
+      "subscription_value_usd": null,
       "total_tokens": 350
     },
     {
@@ -38,6 +41,7 @@
       "input_tokens": 3300,
       "key": "proj-a",
       "output_tokens": 948,
+      "subscription_value_usd": null,
       "total_tokens": 11048
     }
   ],

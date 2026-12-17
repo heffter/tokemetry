@@ -17,6 +17,8 @@ interface CostBucket {
   key: string;
   total_tokens: number;
   cost_usd: string | null;
+  /** Subscription-billed usage is priced here instead of in cost_usd (D-007). */
+  subscription_value_usd?: string | null;
   // Optional component fields; when absent a bucket is assumed priceable.
   input_tokens?: number;
   output_tokens?: number;
@@ -50,7 +52,11 @@ export function pricedCoverage(buckets: CostBucket[]): Coverage {
   const unpriced: string[] = [];
   for (const bucket of buckets) {
     total += bucket.total_tokens;
-    if (bucket.cost_usd !== null) {
+    // Subscription usage has no cash cost but is priced: its value is known.
+    if (
+      bucket.cost_usd !== null ||
+      (bucket.subscription_value_usd ?? null) !== null
+    ) {
       priced += bucket.total_tokens;
     } else if (isPriceable(bucket)) {
       unpriced.push(bucket.key);

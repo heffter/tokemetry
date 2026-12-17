@@ -117,6 +117,11 @@ def test_heatmap_cost_pricing(client: TestClient, auth: dict[str, str]) -> None:
     assert empty["punch_card"] == []
     cost = _get(client, auth, f"/api/v1/cost?{_WIDE_RANGE}")
     assert "total_cost_usd" in cost
+    # The subscription value travels beside the cash total, never merged (D-007).
+    assert "subscription_value_usd" in cost
+    assert "subscription_value_multiple" in cost
+    now = _get(client, auth, "/api/v1/summary/now")
+    assert "subscription_value_usd" in now["today"]
     pricing = _get(client, auth, "/api/v1/pricing")
     assert any(row["model"] == "claude-opus-4-5" for row in pricing)
 

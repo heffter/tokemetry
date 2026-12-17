@@ -21,6 +21,8 @@ class UsageBucketOut(BaseModel):
     cache_write_long_tokens: int
     total_tokens: int
     cost_usd: Decimal | None
+    #: Subscription-equivalent value; separate from cost_usd (D-007).
+    subscription_value_usd: Decimal | None = None
 
 
 class UsageResponse(BaseModel):
@@ -64,6 +66,8 @@ class TodaySummary(BaseModel):
 
     total_tokens: int
     cost_usd: Decimal | None
+    #: Today's subscription-equivalent value, never added to cost_usd (D-007).
+    subscription_value_usd: Decimal | None = None
     by_model: list[UsageBucketOut]
 
 
@@ -187,6 +191,11 @@ class CostResponse(BaseModel):
     total_cost_usd: Decimal
     subscription_monthly_usd: float | None
     value_multiple: float | None
+    #: Subscription-equivalent value over the range (FR-COST-012) and its
+    #: multiple of the prorated plan price: what the subscription was worth.
+    #: Reported beside total_cost_usd, never added to it (D-007).
+    subscription_value_usd: Decimal = Decimal("0")
+    subscription_value_multiple: float | None = None
 
 
 class PricingOut(BaseModel):

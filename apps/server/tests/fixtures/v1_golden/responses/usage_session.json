@@ -8,6 +8,7 @@
       "input_tokens": 1000,
       "key": "sess-f",
       "output_tokens": 60,
+      "subscription_value_usd": null,
       "total_tokens": 1060
     },
     {
@@ -18,6 +19,7 @@
       "input_tokens": 300,
       "key": "sess-b",
       "output_tokens": 50,
+      "subscription_value_usd": null,
       "total_tokens": 350
     },
     {
@@ -28,6 +30,7 @@
       "input_tokens": 1800,
       "key": "sess-a",
       "output_tokens": 748,
+      "subscription_value_usd": null,
       "total_tokens": 5348
     },
     {
@@ -38,6 +41,7 @@
       "input_tokens": 1500,
       "key": "sess-c",
       "output_tokens": 200,
+      "subscription_value_usd": null,
       "total_tokens": 5700
     }
   ],

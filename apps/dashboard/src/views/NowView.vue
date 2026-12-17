@@ -216,7 +216,18 @@ const todayCostBaseSub = computed(() => {
   const cov = todayCoverage.value;
   if (cov.totalTokens === 0) return 'no usage yet today';
   if (costIsTrustworthy(cov)) {
-    return `${formatCost(summary.value?.today.cost_usd ?? null)} equivalent`;
+    // Subscription value and actual spend are separate figures (D-007).
+    const today = summary.value?.today;
+    const value = today?.subscription_value_usd ?? null;
+    const spend = today?.cost_usd ?? null;
+    if (value !== null) {
+      const spendNote =
+        spend !== null && Number(spend) > 0
+          ? ` · ${formatCost(spend)} API spend`
+          : '';
+      return `${formatCost(value)} subscription value${spendNote}`;
+    }
+    return `${formatCost(spend)} equivalent`;
   }
   return `cost partial — ${cov.unpricedKeys.length} model(s) unpriced`;
 });
@@ -225,15 +236,20 @@ const todayCostBaseSub = computed(() => {
 // metric (dual-metric model -- kept distinct from actual API spend), with the
 // value-multiple vs the plan price demoted to the sublabel.
 const subscriptionValueState = computed(() =>
-  resolveMoneyState(cost.value?.total_cost_usd ?? null, {
-    format: (n) => formatCost(String(n)),
-  })
+  resolveMoneyState(
+    cost.value?.subscription_value_usd ?? cost.value?.total_cost_usd ?? null,
+    {
+      format: (n) => formatCost(String(n)),
+    }
+  )
 );
 const subscriptionValueSub = computed(() => {
   const c = cost.value;
   if (!c) return '';
-  if (c.value_multiple !== null) {
-    return `${c.value_multiple.toFixed(1)}x vs $${c.subscription_monthly_usd}/mo · last 30d · priced only`;
+  // Older servers have no subscription value; fall back to the cost multiple.
+  const multiple = c.subscription_value_multiple ?? c.value_multiple;
+  if (multiple !== null) {
+    return `${multiple.toFixed(1)}x vs $${c.subscription_monthly_usd}/mo · last 30d`;
   }
   return 'equivalent, last 30 days';
 });

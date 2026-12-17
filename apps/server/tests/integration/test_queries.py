@@ -68,9 +68,7 @@ async def test_usage_grouped_by_machine_filtered(async_session: AsyncSession) ->
     await _add_rollup(async_session, "claude-opus-4-5", "box-2", 200, None)
     await async_session.commit()
 
-    buckets = await queries.usage_grouped(
-        async_session, "machine", _DAY, _DAY, machine="box-2"
-    )
+    buckets = await queries.usage_grouped(async_session, "machine", _DAY, _DAY, machine="box-2")
 
     assert len(buckets) == 1
     assert buckets[0].key == "box-2"
@@ -127,6 +125,38 @@ async def test_total_cost(async_session: AsyncSession) -> None:
     await async_session.commit()
 
     assert await queries.total_cost(async_session, _DAY, _DAY) == Decimal("2.0")
+
+
+async def test_subscription_value_is_reported_beside_cost(
+    async_session: AsyncSession,
+) -> None:
+    # A subscription-billed day: no actual spend, but a subscription value.
+    async_session.add(
+        models.DailyRollup(
+            day=_DAY,
+            provider="anthropic",
+            machine="box-1",
+            model="claude-opus-5-5",
+            project="proj",
+            billing_mode="subscription",
+            input_tokens=100,
+            total_tokens=100,
+            cost_usd=None,
+            subscription_value_usd=Decimal("177.85"),
+            provenance="derived",
+        )
+    )
+    await _add_rollup(async_session, "gemini-3.5-flash", "box-1", 50, Decimal("0.5"))
+    await async_session.commit()
+
+    by_model = {b.key: b for b in await queries.usage_grouped(async_session, "model", _DAY, _DAY)}
+    opus = by_model["claude-opus-5-5"]
+    assert opus.cost_usd is None
+    assert opus.subscription_value_usd == Decimal("177.85")
+    assert by_model["gemini-3.5-flash"].subscription_value_usd is None
+    # Never merged (D-007): the cash total excludes the subscription value.
+    assert await queries.total_cost(async_session, _DAY, _DAY) == Decimal("0.5")
+    assert await queries.total_subscription_value(async_session, _DAY, _DAY) == Decimal("177.85")
 
 
 async def test_punch_card(async_session: AsyncSession) -> None:

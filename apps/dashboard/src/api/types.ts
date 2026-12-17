@@ -9,6 +9,8 @@ export interface UsageBucket {
   cache_write_long_tokens: number;
   total_tokens: number;
   cost_usd: string | null;
+  /** Subscription-equivalent value; never added to cost_usd (D-007). */
+  subscription_value_usd?: string | null;
 }
 
 export interface UsageResponse {
@@ -40,6 +42,7 @@ export interface Prediction {
 export interface TodaySummary {
   total_tokens: number;
   cost_usd: string | null;
+  subscription_value_usd?: string | null;
   by_model: UsageBucket[];
 }
 
@@ -206,6 +209,9 @@ export interface CostResponse {
   total_cost_usd: string;
   subscription_monthly_usd: number | null;
   value_multiple: number | null;
+  /** What the subscription was worth at API rates; beside, not in, total_cost_usd. */
+  subscription_value_usd?: string;
+  subscription_value_multiple?: number | null;
 }
 
 export interface PricingRow {

@@ -2,6 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { cacheSavingsUsd, costIsTrustworthy, pricedCoverage } from './coverage';
 
 describe('pricedCoverage', () => {
+  it('counts subscription-billed usage as priced (it has a value, not a cost)', () => {
+    const c = pricedCoverage([
+      {
+        key: 'opus',
+        total_tokens: 900,
+        cost_usd: null,
+        subscription_value_usd: '177.85',
+      },
+      {
+        key: 'mystery',
+        total_tokens: 100,
+        cost_usd: null,
+        subscription_value_usd: null,
+      },
+    ]);
+    expect(c.pricedTokens).toBe(900);
+    expect(c.unpricedKeys).toEqual(['mystery']);
+  });
   it('is fully covered when all buckets are priced', () => {
     const c = pricedCoverage([
       { key: 'a', total_tokens: 100, cost_usd: '1' },
