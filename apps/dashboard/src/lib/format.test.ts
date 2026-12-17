@@ -82,6 +82,13 @@ describe('timeUntil', () => {
   it('returns minutes and hours for the future', () => {
     expect(timeUntil('2026-07-09T12:43:00Z', now)).toBe('in 43m');
     expect(timeUntil('2026-07-09T14:30:00Z', now)).toBe('in 2h 30m');
+    expect(timeUntil('2026-07-10T11:59:00Z', now)).toBe('in 23h 59m');
+  });
+  it('returns days and hours from a day out', () => {
+    // A weekly reset 142h 40m away (seen live) reads as days.
+    expect(timeUntil('2026-07-15T10:40:00Z', now)).toBe('in 5d 22h');
+    expect(timeUntil('2026-07-10T12:00:00Z', now)).toBe('in 1d');
+    expect(timeUntil('2026-07-11T13:30:00Z', now)).toBe('in 2d 1h');
   });
   it('handles null', () => {
     expect(timeUntil(null)).toBe('—');

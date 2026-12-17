@@ -37,7 +37,7 @@ export function formatPct(value: number): string {
   return `${value.toFixed(1)}%`;
 }
 
-/** Human-readable time to/from an ISO timestamp ("in 43m", "now", "15h ago").
+/** Human-readable time to/from an ISO timestamp ("in 43m", "in 5d 22h", "now", "15h ago").
  *
  * A moment in the past returns an explicit "… ago" form rather than "now", so a
  * stale reset (e.g. a block that ended hours back) is never mistaken for a
@@ -49,6 +49,13 @@ export function timeUntil(iso: string | null, now: Date = new Date()): string {
   if (diffMin >= -1 && diffMin <= 0) return 'now';
   if (diffMin < 0) return `${formatDuration(Math.abs(diffMin) * 60)} ago`;
   if (diffMin < 60) return `in ${diffMin}m`;
+  // A day or more out (a weekly window) reads as days and hours: "142h 40m"
+  // is hard to read, and minutes add nothing at that distance.
+  if (diffMin >= 24 * 60) {
+    const days = Math.floor(diffMin / (24 * 60));
+    const dayHours = Math.floor((diffMin % (24 * 60)) / 60);
+    return dayHours === 0 ? `in ${days}d` : `in ${days}d ${dayHours}h`;
+  }
   const hours = Math.floor(diffMin / 60);
   const minutes = diffMin % 60;
   return `in ${hours}h ${minutes}m`;
