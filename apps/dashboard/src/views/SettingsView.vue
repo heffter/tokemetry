@@ -23,6 +23,7 @@ import type {
 import type { PricingRow } from '@/api/types';
 import { formatCost, formatDateTime, modelLabel } from '@/lib/format';
 import { pricedCoverage } from '@/lib/coverage';
+import { tokensUnavailableNote } from '@/lib/errors';
 import { retentionPolicyLabel, summarizeRetention } from '@/lib/retention';
 
 const theme = ref(storedTheme());
@@ -32,6 +33,7 @@ const timezones = availableTimezones();
 // A live preview of "now" so the picker's effect is immediately visible.
 const nowPreview = ref(new Date().toISOString());
 const tokens = ref<TokenInfo[]>([]);
+const tokensNote = ref('');
 const pricing = ref<PricingRow[]>([]);
 const retention = ref<RetentionStatusResponse | null>(null);
 const retentionSummary = computed(() =>
@@ -105,11 +107,19 @@ function setTheme(value: string): void {
 async function load(): Promise<void> {
   await run(async () => {
     const client = useClient();
-    tokens.value = await client.listTokens();
     pricing.value = await client.pricing();
     const byModel = (await client.usage({ groupBy: 'model' })).buckets;
     unpricedModels.value = pricedCoverage(byModel).unpricedKeys;
   });
+  // Listing tokens needs admin:tokens; load it best-effort so a read-only
+  // dashboard token still sees pricing and the rest of the page.
+  try {
+    tokens.value = await useClient().listTokens();
+    tokensNote.value = '';
+  } catch (e) {
+    tokens.value = [];
+    tokensNote.value = tokensUnavailableNote(e);
+  }
   // Retention status is admin-scoped; load it best-effort so a token without
   // admin:retention still shows the rest of the page.
   try {
@@ -368,8 +378,9 @@ onBeforeUnmount(() => {
       the token string is shown once, at creation.
     </p>
     <div v-if="error" class="muted">{{ error }}</div>
+    <div v-if="tokensNote" class="muted">{{ tokensNote }}</div>
     <div v-if="tokenStatus" class="token-error">{{ tokenStatus }}</div>
-    <div class="mint">
+    <div v-if="!tokensNote" class="mint">
       <input v-model="newLabel" placeholder="label (e.g. openclaw)" />
       <button @click="mint">Create</button>
     </div>
