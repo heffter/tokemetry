@@ -11,7 +11,7 @@ default 60) and on demand via the API. Each firing is recorded in
 | `limit_pct` | a limit window's utilization reaches the threshold | percent (default 80); `window_kind` selects the window |
 | `predicted_exhaustion` | the 5-hour block is predicted to hit 100% before it resets | — |
 | `burn_rate` | token burn rate exceeds the threshold | tokens/min (default 5000) |
-| `collector_stale` | a machine has not reported within the threshold | minutes (default 30) |
+| `collector_stale` | a machine has not reported within the threshold: no events and no heartbeat (limit snapshot) from any of its unrevoked sources; machines whose sources are all revoked are retired and skipped | minutes (default 30) |
 | `stale_source` | a reporting source has not ingested within the threshold | minutes (default: the source type's staleness threshold, e.g. 30 for collectors, 10 for gateways; critical at 4x) |
 | `unpriced_events` | active costs in the last day are unpriced or partially priced | event count (warn default 1, crit 100) |
 | `unknown_model` | events in the last day used a model the registry does not know | event count (warn default 1, crit 25) |

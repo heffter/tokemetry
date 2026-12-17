@@ -60,9 +60,7 @@ _RELIABILITY_WINDOW_MINUTES = 60
 _RELIABILITY_MIN_SAMPLES = 20
 
 
-async def _ledger_burn_rate(
-    session: AsyncSession, now: datetime, filters: AlertFilters
-) -> float:
+async def _ledger_burn_rate(session: AsyncSession, now: datetime, filters: AlertFilters) -> float:
     """Tokens/min over the trailing window from usage_events_v2, filter-scoped.
 
     Sums final attempts only, so with empty filters this matches the v1-view
@@ -227,25 +225,65 @@ async def _burn_rate(
     return None
 
 
+def _as_utc(ts: datetime) -> datetime:
+    """SQLite returns naive datetimes; they are stored as UTC."""
+    return ts if ts.tzinfo else ts.replace(tzinfo=UTC)
+
+
 async def _collector_stale(
     session: AsyncSession, rule: models.AlertRule, now: datetime
 ) -> AlertFinding | None:
-    """Fire when a machine's silence crosses a warn/crit staleness threshold."""
+    """Fire when a machine's silence crosses a warn/crit staleness threshold.
+
+    A machine is alive if it ingested events recently (``machines.last_seen``)
+    *or* any of its unrevoked sources was seen recently. Event ingest alone is
+    not a heartbeat: an idle collector keeps posting limit snapshots but has no
+    events to send, and counting only events made every idle half hour look
+    like an outage. A machine whose sources are all revoked is retired and
+    never reported.
+    """
     warn, crit = _warn_crit(rule, 30.0, 120.0)
     cutoff = now - timedelta(minutes=warn)
-    result = await session.execute(
-        select(models.Machine.id, models.Machine.last_seen).where(
-            models.Machine.last_seen.is_not(None), models.Machine.last_seen < cutoff
+
+    source_rows = (
+        await session.execute(
+            select(models.Source.machine, models.Source.last_seen, models.Source.revoked).where(
+                models.Source.machine.is_not(None)
+            )
         )
-    )
-    rows = result.all()
-    if not rows:
+    ).all()
+    newest_source: dict[str, datetime] = {}
+    has_sources: set[str] = set()
+    for machine, seen, revoked in source_rows:
+        has_sources.add(machine)
+        if revoked or seen is None:
+            continue
+        seen = _as_utc(seen)
+        if machine not in newest_source or seen > newest_source[machine]:
+            newest_source[machine] = seen
+
+    machine_rows = (
+        await session.execute(
+            select(models.Machine.id, models.Machine.last_seen).where(
+                models.Machine.last_seen.is_not(None)
+            )
+        )
+    ).all()
+    stale: list[str] = []
+    worst = 0.0
+    for machine_id, machine_seen in machine_rows:
+        if machine_id in has_sources and machine_id not in newest_source:
+            continue  # every source of this machine is revoked: retired
+        seen = _as_utc(machine_seen)
+        heartbeat = newest_source.get(machine_id)
+        if heartbeat is not None and heartbeat > seen:
+            seen = heartbeat
+        if seen >= cutoff:
+            continue
+        stale.append(machine_id)
+        worst = max(worst, (now - seen).total_seconds() / 60.0)
+    if not stale:
         return None
-    stale = [row[0] for row in rows]
-    worst = max(
-        (now - (seen if seen.tzinfo else seen.replace(tzinfo=UTC))).total_seconds() / 60.0
-        for _, seen in rows
-    )
     severity = _severity_for(worst, warn, crit) or "warning"
     return AlertFinding(
         severity=severity,
@@ -271,11 +309,7 @@ def _top_offenders(counts: dict[tuple[str, str], int]) -> list[dict[str, Any]]:
 async def _open_dq_count(session: AsyncSession, kind: str) -> int:
     """Count open (unresolved) data-quality records of ``kind`` (a link, not a scan)."""
     dq = models.DataQualityEvent
-    statement = (
-        select(func.count())
-        .select_from(dq)
-        .where(dq.kind == kind, dq.resolved.is_(False))
-    )
+    statement = select(func.count()).select_from(dq).where(dq.kind == kind, dq.resolved.is_(False))
     return int((await session.execute(statement)).scalar_one())
 
 
@@ -308,8 +342,7 @@ async def _unpriced_events(
     )
     statement = apply_ledger_filters(statement, filters)
     counts = {
-        (row.provider, row.native_model): int(row.n)
-        for row in await session.execute(statement)
+        (row.provider, row.native_model): int(row.n) for row in await session.execute(statement)
     }
     total = sum(counts.values())
     severity = _severity_for(float(total), warn, crit)
@@ -354,8 +387,7 @@ async def _unknown_model(
         .select_from(event)
         .outerjoin(
             model,
-            (model.provider == event.provider)
-            & (model.native_model_id == event.native_model),
+            (model.provider == event.provider) & (model.native_model_id == event.native_model),
         )
         .where(
             event.event_kind == "attempt",
@@ -367,8 +399,7 @@ async def _unknown_model(
     )
     statement = apply_ledger_filters(statement, filters)
     counts = {
-        (row.provider, row.native_model): int(row.n)
-        for row in await session.execute(statement)
+        (row.provider, row.native_model): int(row.n) for row in await session.execute(statement)
     }
     total = sum(counts.values())
     severity = _severity_for(float(total), warn, crit)
