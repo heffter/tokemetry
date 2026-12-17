@@ -91,9 +91,7 @@ def test_malformed_event_reports_index(client: TestClient, auth: dict[str, str])
     assert any(e["index"] == 1 and "native_model" in e["field_path"] for e in errors)
 
 
-def test_privacy_violation_reports_content_key(
-    client: TestClient, auth: dict[str, str]
-) -> None:
+def test_privacy_violation_reports_content_key(client: TestClient, auth: dict[str, str]) -> None:
     response = client.post(
         "/api/v2/ingest/events",
         json=_batch([_event("anthropic:p", extra={"anthropic": {"prompt": "x"}})]),
@@ -104,9 +102,7 @@ def test_privacy_violation_reports_content_key(
     assert any(e["code"] == "content_key" for e in errors)
 
 
-def test_gzip_round_trip(
-    client: TestClient, auth: dict[str, str], read_engine: sa.Engine
-) -> None:
+def test_gzip_round_trip(client: TestClient, auth: dict[str, str], read_engine: sa.Engine) -> None:
     payload = json.dumps(_batch([_event("anthropic:gz")])).encode("utf-8")
     response = client.post(
         "/api/v2/ingest/events",
@@ -133,9 +129,7 @@ def test_validate_does_not_persist(
     assert _count(read_engine, "usage_events_v2") == 0
 
 
-def test_validate_reports_errors_without_raising(
-    client: TestClient, auth: dict[str, str]
-) -> None:
+def test_validate_reports_errors_without_raising(client: TestClient, auth: dict[str, str]) -> None:
     response = client.post(
         "/api/v2/ingest/validate",
         json=_batch([_event("anthropic:v2", extra={"anthropic": {"prompt": "x"}})]),
@@ -160,9 +154,7 @@ def test_readiness_unauthenticated(client: TestClient) -> None:
     assert body["migration_head"] == body["migration"]
 
 
-def test_readiness_reports_schema_drift(
-    client: TestClient, monkeypatch: Any
-) -> None:
+def test_readiness_reports_schema_drift(client: TestClient, monkeypatch: Any) -> None:
     # A database behind the code's expected head must read as not-ready (503)
     # even though the connection itself is healthy.
     import tokemetry_server.api.v2.ingest as ingest_module
@@ -192,18 +184,41 @@ def test_ingest_and_query_rate_limits_are_separate(tmp_path: Path) -> None:
         tmp_path, ingest_rate_capacity=2.0, ingest_rate_per_second=0.001
     ):
         # Two validate calls consume the ingest bucket; the third is limited.
-        first = test_client.post(
-            "/api/v2/ingest/validate", json=_batch([_event()]), headers=_AUTH
-        )
-        second = test_client.post(
-            "/api/v2/ingest/validate", json=_batch([_event()]), headers=_AUTH
-        )
-        third = test_client.post(
-            "/api/v2/ingest/validate", json=_batch([_event()]), headers=_AUTH
-        )
+        first = test_client.post("/api/v2/ingest/validate", json=_batch([_event()]), headers=_AUTH)
+        second = test_client.post("/api/v2/ingest/validate", json=_batch([_event()]), headers=_AUTH)
+        third = test_client.post("/api/v2/ingest/validate", json=_batch([_event()]), headers=_AUTH)
         assert first.status_code == 200
         assert second.status_code == 200
         assert third.status_code == 429
         # Query traffic is a separate class and stays available.
         query = test_client.get("/api/v2/providers", headers=_AUTH)
         assert query.status_code == 200
+
+
+def test_live_feed_message_names_the_sender(client: TestClient, auth: dict[str, str]) -> None:
+    published: list[dict[str, object]] = []
+
+    class _Recorder:
+        async def publish(self, message: dict[str, object]) -> None:
+            published.append(message)
+
+    client.app.state.broadcaster = _Recorder()  # type: ignore[attr-defined]
+    response = client.post(
+        "/api/v2/ingest/events",
+        json=_batch([_event("anthropic:feed-1", machine="box-b"), _event("anthropic:feed-2")]),
+        headers=auth,
+    )
+    assert response.status_code == 200
+    assert published == [{"type": "events_v2", "machine": "box-b", "accepted": 2, "updated": 0}]
+
+
+def test_feed_label_falls_back_to_source_and_caps_the_list() -> None:
+    from tokemetry_core.usage_v2 import UsageEventV2
+    from tokemetry_server.api.v2.ingest import _feed_label
+
+    no_machine = [UsageEventV2.model_validate(_event("anthropic:x"))]
+    assert _feed_label(no_machine) == "proxy"
+    many = [
+        UsageEventV2.model_validate(_event(f"anthropic:m{i}", machine=f"m{i}")) for i in range(5)
+    ]
+    assert _feed_label(many) == "m0, m1, m2 +2"

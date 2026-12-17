@@ -97,9 +97,7 @@ async def _load_body(request: Request, max_bytes: int) -> dict[str, Any]:
         try:
             raw = gzip.decompress(raw)
         except (OSError, EOFError) as exc:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, "invalid gzip body"
-            ) from exc
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid gzip body") from exc
     if len(raw) > max_bytes:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE,
@@ -220,6 +218,20 @@ def _check_source_allowlist(
         )
 
 
+def _feed_label(events: list[UsageEventV2]) -> str:
+    """Who sent a batch, for the live feed: its machines, else its sources.
+
+    The dashboard renders ``"<machine>: <accepted> <type>"``; v1 messages carry a
+    machine, so v2 ones must too or the feed reads ``undefined``.
+    """
+    names = sorted({e.machine for e in events if e.machine}) or sorted(
+        {e.source.name for e in events}
+    )
+    if len(names) > 3:
+        return ", ".join(names[:3]) + f" +{len(names) - 3}"
+    return ", ".join(names) or "unknown"
+
+
 async def _publish(request: Request, message: dict[str, object]) -> None:
     """Publish a live event to the WebSocket broadcaster if present."""
     broadcaster = getattr(request.app.state, "broadcaster", None)
@@ -258,9 +270,7 @@ async def ingest_events(
     service = IngestV2Service(
         session,
         privacy=_privacy_validator(settings),
-        data_quality=DataQualityService(
-            session, settings.data_quality_dedup_window_seconds
-        ),
+        data_quality=DataQualityService(session, settings.data_quality_dedup_window_seconds),
     )
     try:
         result = await service.ingest(
@@ -272,9 +282,7 @@ async def ingest_events(
             return_ids=envelope.return_ids,
         )
     except BatchValidationError as exc:
-        _raise_validation(
-            [ValidationErrorItem(**vars(issue)) for issue in exc.issues], request_id
-        )
+        _raise_validation([ValidationErrorItem(**vars(issue)) for issue in exc.issues], request_id)
 
     await session.commit()
     try:
@@ -282,6 +290,7 @@ async def ingest_events(
             request,
             {
                 "type": "events_v2",
+                "machine": _feed_label(events),
                 "accepted": result.accepted,
                 "updated": result.updated,
             },
