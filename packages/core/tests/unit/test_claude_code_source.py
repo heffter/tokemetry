@@ -7,10 +7,12 @@ that caused systematic undercounting in other tools.
 
 import json
 from pathlib import Path
+
+import pytest
 from typing import Any
 
 from tokemetry_core.models import SourceFile
-from tokemetry_core.providers.claude_code import ClaudeCodeJsonlSource
+from tokemetry_core.providers.claude_code import ClaudeCodeJsonlSource, provider_for_model
 
 
 def _assistant_line(
@@ -128,6 +130,16 @@ class TestParse:
         assert event.speed == "standard"
         assert event.extra == {"web_search_requests": 2}
         assert event.ts.isoformat() == "2026-07-09T09:41:14.123000+00:00"
+
+    def test_gateway_routed_model_gets_its_own_provider(self, tmp_path: Path) -> None:
+        # Claude Code ran gpt-5-nano through a gateway (seen live 2026-12-10).
+        file = _write(
+            tmp_path / "s.jsonl",
+            _assistant_line(message_overrides={"model": "gpt-5-nano"}),
+        )
+        event = ClaudeCodeJsonlSource(claude_home=tmp_path).parse(file, offset=0).events[0]
+        assert event.provider == "openai"
+        assert event.native_model == "gpt-5-nano"
 
     def test_duplicate_request_ids_keep_max_output(self, tmp_path: Path) -> None:
         file = _write(
@@ -259,3 +271,24 @@ class TestBootstrap:
     def test_corrupt_cache_returns_empty(self, tmp_path: Path) -> None:
         (tmp_path / "stats-cache.json").write_text("{broken", encoding="utf-8")
         assert ClaudeCodeJsonlSource(claude_home=tmp_path).bootstrap() == []
+
+
+@pytest.mark.parametrize(
+    ("model", "provider"),
+    [
+        ("claude-opus-5-5", "anthropic"),
+        ("claude-haiku-4-5-20251001", "anthropic"),
+        ("gpt-5-nano", "openai"),
+        ("o3", "openai"),
+        ("o4-mini", "openai"),
+        ("omni-model", "anthropic"),
+        ("o3x", "anthropic"),
+        ("gemini-3.5-flash", "google"),
+        ("Grok-4.3", "xai"),
+        ("glm-5-turbo", "zai"),
+        ("deepseek-chat", "deepseek"),
+        ("some-unknown-model", "anthropic"),
+    ],
+)
+def test_provider_for_model(model: str, provider: str) -> None:
+    assert provider_for_model(model) == provider

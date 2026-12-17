@@ -38,6 +38,41 @@ from tokemetry_core.models import (
 
 ANTHROPIC_PROVIDER = "anthropic"
 
+#: Model-id prefixes of other providers' models. Claude Code can run them
+#: through a gateway (e.g. aiproviderproxy routing ``gpt-5-nano`` to OpenAI);
+#: the transcript then names that model, and filing it under ``anthropic``
+#: would look for an Anthropic price that does not exist.
+_FOREIGN_MODEL_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("gpt-", "openai"),
+    ("chatgpt-", "openai"),
+    ("codex-", "openai"),
+    ("o1", "openai"),
+    ("o3", "openai"),
+    ("o4", "openai"),
+    ("gemini-", "google"),
+    ("grok-", "xai"),
+    ("glm-", "zai"),
+    ("deepseek-", "deepseek"),
+)
+
+
+def provider_for_model(model: str) -> str:
+    """Provider of a model id found in a Claude Code transcript.
+
+    Anthropic unless the id is a well-known model of another provider; unknown
+    ids stay ``anthropic``, Claude Code's own provider.
+    """
+    lowered = model.lower()
+    for prefix, provider in _FOREIGN_MODEL_PREFIXES:
+        if lowered.startswith(prefix):
+            # "o1"/"o3"/"o4" must be the whole family token (o3, o3-mini), not
+            # an arbitrary id that happens to start with those letters.
+            if prefix[0] == "o" and len(lowered) > len(prefix) and lowered[len(prefix)] != "-":
+                continue
+            return provider
+    return ANTHROPIC_PROVIDER
+
+
 #: Model ids Claude Code writes for non-billable synthetic records.
 _SYNTHETIC_MODELS = {"<synthetic>"}
 
@@ -155,7 +190,7 @@ class ClaudeCodeJsonlSource(UsageSource):
                     continue
                 aggregates.append(
                     DailyAggregate(
-                        provider=self.provider,
+                        provider=provider_for_model(str(model)),
                         day=day,
                         native_model=str(model),
                         machine=self._machine,
@@ -211,7 +246,7 @@ class ClaudeCodeJsonlSource(UsageSource):
 
         return UsageEvent(
             event_id=event_id,
-            provider=self.provider,
+            provider=provider_for_model(model),
             native_model=model,
             ts=timestamp,
             machine=self._machine,
