@@ -10,13 +10,16 @@ Anthropic cache-write TTL tiers it never bills (FR-DIM-006).
 
 Anthropic cache multipliers relative to base input price -- 5-minute write 1.25x,
 1-hour write 2x, read 0.1x -- are applied as fallbacks when the source lacks an
-explicit cache price, so a model's emitted units always carry a rate.
+explicit cache price, so a model's emitted units always carry a rate. They are
+not applied to providers reached through a gateway, whose discounts differ: a
+cache price the source does not state stays unpriced there.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -42,15 +45,34 @@ _UNIT_SOURCE: dict[str, tuple[str, Decimal | None]] = {
     ),
 }
 
-#: LiteLLM provider -> (Tokemetry provider, key prefix LiteLLM uses for it).
-#: Gemini API and Z.ai entries are keyed ``gemini/<model>`` and ``zai/<model>``;
-#: the prefix is stripped so rows carry the id clients report. Gemini maps to
-#: ``google``, the provider id gateways (aiProviderProxy) report for it.
-_PROVIDER_IMPORTS: dict[str, tuple[str, str]] = {
-    "anthropic": ("anthropic", ""),
-    "openai": ("openai", ""),
-    "gemini": ("google", "gemini/"),
-    "zai": ("zai", "zai/"),
+
+@dataclass(frozen=True)
+class _Import:
+    """How one LiteLLM provider's entries become Tokemetry rows."""
+
+    #: The provider id Tokemetry files events under.
+    provider: str
+    #: The key prefix LiteLLM uses; stripped, so rows carry the id clients report.
+    prefix: str = ""
+    #: Model ids name their vendor (``Qwen/Qwen3.5-9B``), so a slash left after
+    #: the prefix is part of the id and not another platform's prefix.
+    vendor_ids: bool = False
+    #: Derive a missing cache price from the input price.
+    cache_fallback: bool = True
+
+
+#: LiteLLM provider -> import rule. Provider ids are the ones gateways
+#: (aiProviderProxy) report: ``google`` for Gemini, ``together`` for Together.
+_PROVIDER_IMPORTS: dict[str, _Import] = {
+    "anthropic": _Import("anthropic"),
+    "openai": _Import("openai"),
+    "gemini": _Import("google", "gemini/"),
+    "zai": _Import("zai", "zai/"),
+    "together_ai": _Import("together", "together_ai/", vendor_ids=True, cache_fallback=False),
+    "openrouter": _Import("openrouter", "openrouter/", vendor_ids=True, cache_fallback=False),
+    "deepseek": _Import("deepseek", "deepseek/", cache_fallback=False),
+    "perplexity": _Import("perplexity", "perplexity/", vendor_ids=True, cache_fallback=False),
+    "xai": _Import("xai", "xai/", cache_fallback=False),
 }
 
 #: LiteLLM providers this transform imports. Curated official rows (Z.ai, Amazon
@@ -63,10 +85,13 @@ DEFAULT_LITELLM_PROVIDERS: tuple[str, ...] = tuple(_PROVIDER_IMPORTS)
 _PLATFORM_ALIAS = re.compile(r"^[a-z][a-z0-9-]*\.[a-z]")
 
 
-def _canonical_id(model_id: str, prefix: str) -> str | None:
+def _canonical_id(model_id: str, rule: _Import) -> str | None:
     """Return the provider's canonical model id, or None for a platform alias."""
-    if prefix and model_id.startswith(prefix):
-        model_id = model_id[len(prefix) :]
+    prefixed = bool(rule.prefix) and model_id.startswith(rule.prefix)
+    if prefixed:
+        model_id = model_id[len(rule.prefix) :]
+        if rule.vendor_ids:
+            return model_id
     if "/" in model_id or _PLATFORM_ALIAS.match(model_id):
         return None
     return model_id
@@ -108,9 +133,13 @@ def rate_cards_from_litellm(
         source_provider = entry.get("litellm_provider")
         if source_provider not in wanted or source_provider not in _PROVIDER_IMPORTS:
             continue
-        provider, prefix = _PROVIDER_IMPORTS[source_provider]
-        native_model = _canonical_id(model_id, prefix)
+        rule = _PROVIDER_IMPORTS[source_provider]
+        provider = rule.provider
+        native_model = _canonical_id(model_id, rule)
         if native_model is None:
+            continue
+        # DeepSeek's models are listed with and without the prefix; one row each.
+        if rule.prefix and model_id == native_model and f"{rule.prefix}{model_id}" in data:
             continue
         input_price = _per_token(entry.get("input_cost_per_token"))
         output_price = _per_token(entry.get("output_cost_per_token"))
@@ -122,8 +151,8 @@ def rate_cards_from_litellm(
                 continue
             price = _per_token(entry.get(source_key))
             if price is None:
-                if multiplier is None:
-                    continue  # required base unit already validated above
+                if multiplier is None or not rule.cache_fallback:
+                    continue  # base units are validated above; no price is guessed
                 price = input_price * multiplier
             rows.append(
                 RateCardRow(

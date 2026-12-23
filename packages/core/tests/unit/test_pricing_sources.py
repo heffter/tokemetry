@@ -155,6 +155,56 @@ def test_other_platforms_and_inference_profiles_are_skipped() -> None:
     }
 
 
+#: Providers a gateway reaches, keyed as LiteLLM keys them (2026-12).
+_GATEWAY: dict[str, Any] = {
+    key: {
+        "litellm_provider": provider,
+        "input_cost_per_token": 1e-06,
+        "output_cost_per_token": 2e-06,
+        **extra,
+    }
+    for key, provider, extra in [
+        ("together_ai/Qwen/Qwen3.5-9B", "together_ai", {}),
+        ("openrouter/openai/gpt-5-mini", "openrouter", {}),
+        ("perplexity/sonar", "perplexity", {}),
+        ("perplexity/openai/gpt-5", "perplexity", {}),
+        ("xai/grok-4.3", "xai", {"cache_read_input_token_cost": 3e-07}),
+        ("deepseek/deepseek-chat", "deepseek", {}),
+        ("deepseek-chat", "deepseek", {"input_cost_per_token": 9e-06}),
+        ("deepseek-flash", "deepseek", {}),
+        ("gemini/other/gemini-3-flash", "gemini", {}),
+    ]
+}
+
+
+def test_gateway_providers_are_imported_under_the_ids_the_gateway_reports() -> None:
+    rows = rate_cards_from_litellm(_GATEWAY, _EFFECTIVE, _VERIFIED)
+    assert {(r.provider, r.native_model) for r in rows} == {
+        ("together", "Qwen/Qwen3.5-9B"),
+        ("openrouter", "openai/gpt-5-mini"),
+        ("perplexity", "sonar"),
+        ("perplexity", "openai/gpt-5"),
+        ("xai", "grok-4.3"),
+        ("deepseek", "deepseek-chat"),
+        ("deepseek", "deepseek-flash"),
+        # A slash left in a Gemini key is still another platform's.
+    }
+
+
+def test_a_model_listed_with_and_without_its_prefix_gives_one_row_per_unit() -> None:
+    rows = rate_cards_from_litellm(_GATEWAY, _EFFECTIVE, _VERIFIED)
+    grain = [(r.provider, r.native_model, r.unit_type) for r in rows]
+    assert len(grain) == len(set(grain))
+    assert _price(rows, "deepseek-chat", "input_token") == Decimal("0.000001")
+
+
+def test_no_cache_price_is_guessed_for_a_gateway_provider() -> None:
+    rows = rate_cards_from_litellm(_GATEWAY, _EFFECTIVE, _VERIFIED)
+    assert _units(rows, "Qwen/Qwen3.5-9B") == {"input_token", "output_token"}
+    assert _units(rows, "grok-4.3") == {"input_token", "output_token", "cache_read_token"}
+    assert _price(rows, "grok-4.3", "cache_read_token") == Decimal("3E-7")
+
+
 def test_curated_supplies_zai_official_rows_at_higher_priority() -> None:
     rows = curated_rate_cards(_EFFECTIVE, _VERIFIED)
     assert {r.provider for r in rows} == {"zai", "bedrock"}
