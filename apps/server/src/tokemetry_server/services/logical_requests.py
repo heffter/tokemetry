@@ -18,7 +18,7 @@ rows never affect token or cost sums (FR-TRACE-003/005).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -34,7 +34,7 @@ def _attempt_id(row: models.UsageEventV2) -> str:
 
 def _completed_at(row: models.UsageEventV2) -> datetime:
     """The attempt's completion time, falling back to its start time."""
-    return row.ts_completed or row.ts_started
+    return _utc(row.ts_completed or row.ts_started)
 
 
 class LogicalRequestService:
@@ -83,6 +83,11 @@ class LogicalRequestService:
             setattr(record, name, value)
 
 
+def _utc(value: datetime) -> datetime:
+    """A time that compares: SQLite drops the zone of a row that was read again."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 def _aggregate(
     attempts: list[models.UsageEventV2], summary: models.UsageEventV2 | None
 ) -> dict[str, Any]:
@@ -90,7 +95,7 @@ def _aggregate(
     fallback_count = sum(
         1 for attempt in attempts if (attempt.routing or {}).get("fallback_from")
     )
-    ts_first = min((a.ts_started for a in attempts), default=None)
+    ts_first = min((_utc(a.ts_started) for a in attempts), default=None)
     ts_last = max((_completed_at(a) for a in attempts), default=None)
 
     winners = [a for a in attempts if a.success and a.finality == "final"]
@@ -98,7 +103,7 @@ def _aggregate(
     winning = max(winners, key=_completed_at) if winners else None
 
     # Metadata comes from the summary event when present, else the first attempt.
-    first_attempt = min(attempts, key=lambda a: a.ts_started) if attempts else None
+    first_attempt = min(attempts, key=lambda a: _utc(a.ts_started)) if attempts else None
     meta_source = summary or first_attempt
     routing = (meta_source.routing or {}) if meta_source is not None else {}
 

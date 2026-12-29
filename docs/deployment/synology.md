@@ -56,8 +56,8 @@ own build, make it on a computer with Docker, in a clone of the repository:
 
 ```bash
 docker build --platform linux/amd64 -f deploy/Dockerfile \
-  -t ghcr.io/heffter/tokemetry-server:0.2.0 .
-docker save ghcr.io/heffter/tokemetry-server:0.2.0 -o tokemetry-server.tar
+  -t ghcr.io/heffter/tokemetry-server:0.2.1 .
+docker save ghcr.io/heffter/tokemetry-server:0.2.1 -o tokemetry-server.tar
 ```
 
 Use `linux/arm64` for an ARM NAS; `uname -m` over SSH says `x86_64` or `aarch64`.

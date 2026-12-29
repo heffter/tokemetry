@@ -24,6 +24,7 @@ from tokemetry_server.db import models
 from tokemetry_server.services import audit
 from tokemetry_server.services.cost_v2 import CostEngineV2
 from tokemetry_server.services.cost_worker import billable_units_for
+from tokemetry_server.services.ledger_lock import lock_ledger
 from tokemetry_server.services.pricing_v2 import bump_pricing_version
 from tokemetry_server.services.rollups import refresh_rollups_for_days
 
@@ -68,6 +69,7 @@ async def reprice(
     roots: Sequence[str] = DEFAULT_ROOTS,
 ) -> RepriceResult:
     """Recompute cost for a range under a new pricing version; audited."""
+    await lock_ledger(session)
     version = await bump_pricing_version(session)
     engine = CostEngineV2(session, billing_mode_overrides=billing_mode_overrides)
     rows = (
@@ -111,6 +113,7 @@ async def revert(
     roots: Sequence[str] = DEFAULT_ROOTS,
 ) -> RepriceResult:
     """Re-activate a named prior pricing version for a range; audited."""
+    await lock_ledger(session)
     cost = models.ComputedCost
     rows = (
         await session.execute(_matching_events(start, end, provider, native_model))

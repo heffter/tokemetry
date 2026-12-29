@@ -44,13 +44,16 @@ from __future__ import annotations
 
 import enum
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from itertools import batched
 from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tokemetry_core.models import UsageEvent
 from tokemetry_core.usage_v2 import UsageEventV2
 
 from tokemetry_server.db import models
@@ -61,6 +64,9 @@ from tokemetry_server.services.source_merge import (
     incoming_is_primary,
     merge_rows,
 )
+
+#: Ids per query; every one is a parameter, and databases limit those.
+_PRELOAD_CHUNK = 500
 
 
 class Outcome(enum.StrEnum):
@@ -358,6 +364,28 @@ class RevisionEngine:
         self._dq = data_quality
         self._touched: set[tuple[str, str]] = set()
         self._changed_days: set[date] = set()
+        #: Rows read ahead or written here; None for one that does not exist.
+        self._known: dict[tuple[str, str], models.UsageEventV2 | None] = {}
+
+    async def preload(self, events: Iterable[UsageEventV2 | UsageEvent]) -> None:
+        """Read the rows of a batch at once, for the :meth:`apply` calls after it.
+
+        One query per event made up most of the time of an upload (Task 84). The
+        caller holds :func:`.ledger_lock.lock_ledger`: what is read here must
+        still be true when the last event of the batch is applied.
+        """
+        ids: dict[str, set[str]] = {}
+        for event in events:
+            if (event.provider, event.event_id) not in self._known:
+                ids.setdefault(event.provider, set()).add(event.event_id)
+        table = models.UsageEventV2
+        for provider, wanted in ids.items():
+            for chunk in batched(sorted(wanted), _PRELOAD_CHUNK):
+                found = await self._session.scalars(
+                    select(table).where(table.provider == provider, table.event_id.in_(chunk))
+                )
+                self._known.update(dict.fromkeys((provider, event_id) for event_id in chunk))
+                self._known.update({(row.provider, row.event_id): row for row in found})
 
     @property
     def touched_logical_requests(self) -> frozenset[tuple[str, str]]:
@@ -398,9 +426,11 @@ class RevisionEngine:
         merged into it instead (:meth:`_apply_merge`, OQ-001).
         """
         row = usage_event_v2_row(event, source_id=source_id, cost=cost)
-        existing_obj = await self._session.get(
-            models.UsageEventV2, (event.provider, event.event_id)
-        )
+        key = (event.provider, event.event_id)
+        if key in self._known:
+            existing_obj = self._known[key]
+        else:
+            existing_obj = await self._session.get(models.UsageEventV2, key)
 
         if existing_obj is not None and source_id is not None:
             contributors = contributing_sources(existing_obj.source_ids, existing_obj.source_id)
@@ -443,13 +473,14 @@ class RevisionEngine:
             if source_id is not None:
                 row["source_ids"] = [source_id]
             if existing_obj is None:
-                self._session.add(models.UsageEventV2(**row))
+                self._known[key] = created = models.UsageEventV2(**row)
+                self._session.add(created)
             else:
                 self._touch(event.provider, existing_obj.logical_request_id)
                 self._changed_days.add(_utc_day(existing_obj.ts_started))
                 before = _row_from_orm(existing_obj)
-                for key, value in row.items():
-                    setattr(existing_obj, key, value)
+                for column, value in row.items():
+                    setattr(existing_obj, column, value)
                 await self._drop_outdated_cost(
                     before, existing_obj, event.billable_units is not None
                 )
@@ -542,8 +573,8 @@ class RevisionEngine:
         self._touch(event.provider, existing_obj.logical_request_id)
         self._changed_days.add(_utc_day(existing_obj.ts_started))
         stored = _row_from_orm(existing_obj)
-        for key, value in merged.items():
-            setattr(existing_obj, key, value)
+        for column, value in merged.items():
+            setattr(existing_obj, column, value)
         await self._drop_outdated_cost(
             stored, existing_obj, primary_changed and event.billable_units is not None
         )

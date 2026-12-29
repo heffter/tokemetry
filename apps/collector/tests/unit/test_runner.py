@@ -1,10 +1,14 @@
 """Unit tests for the collector runner (tail, queue, drain, bootstrap)."""
 
+import itertools
+import re
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
 import pytest
+from loguru import logger
 from tokemetry_collector.config import CollectorConfig
 from tokemetry_collector.runner import Collector
 from tokemetry_collector.state import CollectorState
@@ -168,3 +172,90 @@ def test_bootstrap_runs_once(
     assert first == 1
     assert second == 0
     assert state.get_meta("bootstrap_done") == "1"
+
+
+def test_the_plan_is_reported_before_the_usage(
+    config: CollectorConfig, state: CollectorState, server: _Server
+) -> None:
+    """Else the server books the whole history as money spent, and then again."""
+    collector = Collector(
+        config, state, _uploader(server), [FakeUsageSource()], [FakeLimitsSource()]
+    )
+
+    collector.collect_once()
+
+    assert [kind for kind, _ in server.received] == ["limits", "events"]
+
+
+@pytest.fixture
+def messages() -> Iterator[list[str]]:
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(str(message.record["message"])))
+    yield lines
+    logger.remove(sink)
+
+
+def _run(collector: Collector, stop: threading.Event, step: float) -> None:
+    """Run the first cycle with a clock that moves ``step`` seconds per look."""
+    seconds = itertools.count(step=step)
+    collector.run(stop, monotonic=lambda: float(next(seconds)))
+
+
+def test_a_long_first_upload_reports_its_progress(
+    config: CollectorConfig, state: CollectorState, server: _Server, messages: list[str]
+) -> None:
+    stop = threading.Event()
+    config = config.model_copy(update={"upload_batch_size": 1})
+    source = FakeUsageSource(files=4, events_per_file=2)
+    uploader = _uploader(server)
+    collector = Collector(config, state, uploader, [source])
+    send = uploader.send
+
+    def last_one_stops(kind: str, payload: dict[str, object]) -> bool:
+        if len(server.received) == 7:
+            stop.set()
+        return send(kind, payload)
+
+    uploader.send = last_one_stops  # type: ignore[method-assign]
+    _run(collector, stop, step=100)
+
+    assert any(re.fullmatch(r"reading: \d files and \d events so far", m) for m in messages)
+    sending = [m for m in messages if m.startswith("sending: ")]
+    assert re.fullmatch(r"sending: \d batches done, \d to go, about \d+ min left", sending[-1])
+    assert messages[-1] == "cycle: files=4 events=8 uploaded=8 failed=0 queued=0"
+
+
+def test_a_short_cycle_says_only_its_result(
+    config: CollectorConfig, state: CollectorState, server: _Server, messages: list[str]
+) -> None:
+    stop = threading.Event()
+    collector = Collector(config, state, _uploader(server), [FakeUsageSource(files=4)])
+
+    def stop_instead(timeout: float | None = None) -> bool:
+        stop.set()
+        return True
+
+    stop.wait = stop_instead  # type: ignore[method-assign]
+    _run(collector, stop, step=0.1)
+
+    assert [m.split(":")[0] for m in messages] == ["cycle"]
+
+
+def test_a_stop_does_not_wait_for_the_whole_queue(
+    config: CollectorConfig, state: CollectorState, server: _Server
+) -> None:
+    stop = threading.Event()
+    config = config.model_copy(update={"upload_batch_size": 1})
+    uploader = _uploader(server)
+    collector = Collector(config, state, uploader, [FakeUsageSource(files=4, events_per_file=2)])
+    send = uploader.send
+
+    def stopped_meanwhile(kind: str, payload: dict[str, object]) -> bool:
+        stop.set()
+        return send(kind, payload)
+
+    uploader.send = stopped_meanwhile  # type: ignore[method-assign]
+    collector.run(stop)
+
+    assert len(server.received) == 1
+    assert state.queue_size() == 7  # sent after the next start

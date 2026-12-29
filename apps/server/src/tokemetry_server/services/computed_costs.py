@@ -12,6 +12,7 @@ authoritative computed cost (FR-COST-004); drift is a query concern
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -27,6 +28,32 @@ COST_STATUSES = frozenset(
 )
 
 
+async def _supersede(
+    session: AsyncSession, provider: str, event_id: str, pricing_version: str
+) -> models.ComputedCost | None:
+    """Deactivate the event's active cost; return its row of ``pricing_version``."""
+    await session.execute(
+        update(models.ComputedCost)
+        .where(
+            models.ComputedCost.provider == provider,
+            models.ComputedCost.event_id == event_id,
+            models.ComputedCost.active.is_(True),
+        )
+        .values(active=False)
+    )
+
+    found: models.ComputedCost | None = (
+        await session.execute(
+            select(models.ComputedCost).where(
+                models.ComputedCost.provider == provider,
+                models.ComputedCost.event_id == event_id,
+                models.ComputedCost.pricing_version == pricing_version,
+            )
+        )
+    ).scalar_one_or_none()
+    return found
+
+
 async def record_cost(
     session: AsyncSession,
     provider: str,
@@ -40,11 +67,15 @@ async def record_cost(
     missing_units: dict[str, Any] | None = None,
     currency: str = "USD",
     observed_cost: Decimal | None = None,
+    known: Sequence[models.ComputedCost] | None = None,
 ) -> models.ComputedCost:
     """Record the authoritative cost for an event; return the active row.
 
     Deactivates any other active row for the event, then upserts the
     ``(provider, event_id, pricing_version)`` row as active.
+
+    ``known`` are all cost rows of the event, if the caller has read them and
+    none is active: there is then nothing to deactivate or to look up.
 
     Raises:
         ValueError: If ``cost_status`` is not a recognized status.
@@ -52,25 +83,10 @@ async def record_cost(
     if cost_status not in COST_STATUSES:
         raise ValueError(f"unknown cost_status: {cost_status!r}")
 
-    await session.execute(
-        update(models.ComputedCost)
-        .where(
-            models.ComputedCost.provider == provider,
-            models.ComputedCost.event_id == event_id,
-            models.ComputedCost.active.is_(True),
-        )
-        .values(active=False)
-    )
-
-    existing = (
-        await session.execute(
-            select(models.ComputedCost).where(
-                models.ComputedCost.provider == provider,
-                models.ComputedCost.event_id == event_id,
-                models.ComputedCost.pricing_version == pricing_version,
-            )
-        )
-    ).scalar_one_or_none()
+    if known is not None and not any(row.active for row in known):
+        existing = next((row for row in known if row.pricing_version == pricing_version), None)
+    else:
+        existing = await _supersede(session, provider, event_id, pricing_version)
 
     now = datetime.now(UTC)
     if existing is None:

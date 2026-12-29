@@ -3,6 +3,12 @@ import DocsLayout from "../layouts/DocsLayout.astro";
 ---
 
 <DocsLayout title="Changelog" description="What changed in each release of tokemetry.">
+  <h2>0.2.1</h2>
+  <p><strong>Faster uploads.</strong> A batch is looked up and stored at once instead of event by event, and pricing locks the database only for a moment. The first upload of a computer with a long history no longer keeps a small server busy for hours.</p>
+  <p><strong>Collector.</strong> It logs its progress while it reads and sends a long history, with an estimate of the time left. It sends the plan limits first, so the history of a subscription is priced once and not twice.</p>
+  <p><strong>Billing.</strong> A computer added to <code>TOKEMETRY_BILLING_MODE_OVERRIDES</code> has its earlier usage booked again at the next start, not only what comes later. Usage that was priced before the current price list is then priced with today's list.</p>
+  <p><strong>Accuracy.</strong> Uploads, pricing and repricing take turns, so two of them at the same moment can neither lose usage nor count a cost twice.</p>
+
   <h2>0.2.0</h2>
   <p><strong>Prices without work.</strong> The server brings a price list, compares it with the public one every day, and prices usage that waited. Prices you enter yourself are never replaced. A subscription is recognized by itself when a collector reports its limits.</p>
   <p><strong>Every provider alike.</strong> Names of providers, models and limit windows, the forecast, the default alerts and the report no longer assume Claude. Requests, sessions and reports show API spend and subscription value.</p>

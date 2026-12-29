@@ -53,6 +53,11 @@ The installer asks for the token (or takes it from `TOKEMETRY_TOKEN`), installs
 server whether it accepts the token, and starts the collector now and at every
 login. If the server does not accept it, the installer stops and says why.
 
+The first upload sends the whole history that is still on the computer. With
+thousands of files that takes a while; the collector logs its progress every half
+minute (`sending: 120 batches done, 359 to go, about 6 min left`). You can switch
+the computer off meanwhile: it goes on where it stopped.
+
 | Linux, macOS | Windows | What it does |
 |---|---|---|
 | (run it again) | (run it again) | Upgrades the collector. Changes only the settings you pass, for example another server address. |

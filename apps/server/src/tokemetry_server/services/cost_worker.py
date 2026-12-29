@@ -17,13 +17,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC
+from itertools import batched
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_core.projects import DEFAULT_ROOTS
 
 from tokemetry_server.db import models
 from tokemetry_server.services.cost_v2 import CostEngineV2
+from tokemetry_server.services.ledger_lock import lock_ledger
 from tokemetry_server.services.pricing_v2 import current_pricing_version
 from tokemetry_server.services.rollups import refresh_rollups_for_days
 
@@ -39,6 +41,22 @@ async def billable_units_for(
         )
     )
     return {unit.unit_type: float(unit.quantity) for unit in rows.scalars()}
+
+
+async def _billable_units(
+    session: AsyncSession, rows: Sequence[models.UsageEventV2]
+) -> dict[tuple[str, str], dict[str, float]]:
+    """The non-token billable units of a batch, by event."""
+    unit = models.BillableUnit
+    found: dict[tuple[str, str], dict[str, float]] = {}
+    for chunk in batched(rows, 500):
+        keys = [(row.provider, row.event_id) for row in chunk]
+        for item in await session.scalars(
+            select(unit).where(tuple_(unit.provider, unit.event_id).in_(keys))
+        ):
+            key = (item.provider, item.event_id)
+            found.setdefault(key, {})[item.unit_type] = float(item.quantity)
+    return found
 
 
 async def sweep_uncosted_costs(
@@ -64,25 +82,36 @@ async def sweep_uncosted_costs(
         )
         .exists()
     )
-    rows = (
-        await session.execute(
-            select(event)
-            .where(
-                event.event_kind == "attempt",
-                event.finality == "final",
-                ~active_cost,
-            )
-            .limit(batch_size)
-        )
-    ).scalars().all()
-    if not rows:
+    uncosted = select(event).where(
+        event.event_kind == "attempt", event.finality == "final", ~active_cost
+    )
+    found = (await session.scalars(uncosted.limit(batch_size))).all()
+    if not found:
         return 0
 
     engine = CostEngineV2(session, billing_mode_overrides=billing_mode_overrides)
+    # The rates take the most queries. They are looked up before the lock, so
+    # that uploads wait only for the short part after it (Task 84).
+    await engine.warm(found, await _billable_units(session, found))
+    keys = [(row.provider, row.event_id) for row in found]
+    await lock_ledger(session)
+    await engine.refresh()
+    # Once more: an upload or a repricing may have come first.
+    rows = [
+        row
+        for chunk in batched(keys, 500)
+        for row in await session.scalars(
+            uncosted.where(tuple_(event.provider, event.event_id).in_(chunk)),
+            execution_options={"populate_existing": True},
+        )
+    ]
     version = await current_pricing_version(session)
-    for row in rows:
-        billable = await billable_units_for(session, row.provider, row.event_id)
-        await engine.compute_and_record_row(row, billable, version)
+    units = await _billable_units(session, rows)
+    await engine.preload(rows)
+    with session.no_autoflush:
+        for row in rows:
+            billable = units.get((row.provider, row.event_id), {})
+            await engine.compute_and_record_row(row, billable, version)
     await session.flush()
     days = {
         (r.ts_started if r.ts_started.tzinfo else r.ts_started.replace(tzinfo=UTC)).date()
@@ -91,4 +120,5 @@ async def sweep_uncosted_costs(
     await refresh_rollups_for_days(
         session, session.get_bind().dialect.name, days, roots, settled=True
     )
-    return len(rows)
+    # What was found, or a sweep that lost a race would look like the last one.
+    return len(found)

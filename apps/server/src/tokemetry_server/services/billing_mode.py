@@ -27,13 +27,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
+from typing import Any, cast
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import CursorResult, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_core.models import Provenance
 from tokemetry_core.usage_v2 import SourceType
 
 from tokemetry_server.db import models
+from tokemetry_server.services.ledger_lock import lock_ledger
 
 #: Actual out-of-pocket API spend.
 API_BILLED = "api_billed"
@@ -143,6 +145,7 @@ async def settle_known_plans(
     """
     if await session.get(models.AppSetting, _PLANS_SETTLED_KEY) is not None:
         return False
+    await lock_ledger(session)
     limit = models.LimitSnapshot
     reported = await session.execute(
         select(limit.provider, limit.machine)
@@ -156,3 +159,40 @@ async def settle_known_plans(
         models.AppSetting(key=_PLANS_SETTLED_KEY, value=now.isoformat(), updated_at=now)
     )
     return True
+
+
+async def settle_overrides(session: AsyncSession, overrides: Mapping[str, str]) -> int:
+    """Have usage priced again that is booked otherwise than the owner's settings say.
+
+    ``TOKEMETRY_BILLING_MODE_OVERRIDES`` counted only for usage that came after it
+    was set, so a computer added to it kept its history as money spent. An
+    explicit mode of the source still wins, as in :func:`resolve_billing_mode`.
+
+    Returns:
+        How many events are priced again; the caller commits.
+    """
+    if not overrides:
+        return 0
+    await lock_ledger(session)
+    cost, event, source = models.ComputedCost, models.UsageEventV2, models.Source
+    settled = 0
+    for machine, mode in overrides.items():
+        wrong = await session.execute(
+            delete(cost)
+            .where(
+                cost.active.is_(True),
+                cost.billing_mode != mode,
+                select(event.event_id)
+                .join(source, source.id == event.source_id, isouter=True)
+                .where(
+                    event.provider == cost.provider,
+                    event.event_id == cost.event_id,
+                    event.machine == machine,
+                    or_(source.id.is_(None), source.billing_mode == DEFAULT_BILLING_MODE),
+                )
+                .exists(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        settled += cast("CursorResult[Any]", wrong).rowcount
+    return settled

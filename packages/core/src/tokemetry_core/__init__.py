@@ -7,4 +7,4 @@ registry, and pricing computation. Provider-specific knowledge lives behind
 these interfaces so new providers can be added without touching consumers.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

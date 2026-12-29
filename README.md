@@ -53,7 +53,7 @@ Windows, on Intel/AMD or 64-bit ARM.
 export ADMIN_TOKEN="tkm_$(openssl rand -hex 32)"
 docker run -d --name tokemetry -p 127.0.0.1:8787:8787 -v tokemetry:/data \
   -e TOKEMETRY_API_BOOTSTRAP_TOKEN="$ADMIN_TOKEN" \
-  ghcr.io/heffter/tokemetry-server:0.2.0
+  ghcr.io/heffter/tokemetry-server:0.2.1
 echo "Your administrator token: $ADMIN_TOKEN"
 ```
 
@@ -64,7 +64,7 @@ echo "Your administrator token: $ADMIN_TOKEN"
 $env:ADMIN_TOKEN = "tkm_" + [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
 docker run -d --name tokemetry -p 127.0.0.1:8787:8787 -v tokemetry:/data `
   -e TOKEMETRY_API_BOOTSTRAP_TOKEN=$env:ADMIN_TOKEN `
-  ghcr.io/heffter/tokemetry-server:0.2.0
+  ghcr.io/heffter/tokemetry-server:0.2.1
 "Your administrator token: $env:ADMIN_TOKEN"
 ```
 
@@ -255,7 +255,7 @@ or want a history that lasts longer than the tools' own logs.
 such as [ccusage](https://github.com/ccusage/ccusage) needs no server. And
 tokemetry measures usage; it does not block or limit it.
 
-This is version 0.2.0 of a young project. The collector has been tested on Linux
+This is version 0.2.1 of a young project. The collector has been tested on Linux
 and Windows; on macOS only its installer script was tested, with stand-ins.
 [Tell us](https://github.com/heffter/tokemetry/issues) how it goes.
 

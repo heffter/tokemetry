@@ -50,6 +50,7 @@ from tokemetry_server.services import (
     report_export,
     rollups,
 )
+from tokemetry_server.services.ledger_lock import lock_ledger
 
 router = APIRouter(prefix="/api/v1", tags=["query"])
 
@@ -416,6 +417,7 @@ async def rebuild_rollups(
     Run after changing the project-grouping configuration so historical
     breakdowns regroup (worktrees and case-variant paths fold together).
     """
+    await lock_ledger(session)
     rebuilt = await rollups.rebuild_all_rollups(
         session, request.app.state.dialect_name, settings.project_root_markers
     )

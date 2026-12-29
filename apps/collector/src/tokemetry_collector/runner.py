@@ -35,6 +35,10 @@ from tokemetry_collector.wire import (
 _BOOTSTRAP_DONE = "bootstrap_done"
 
 
+#: How often a step that takes long reports its progress, in seconds.
+PROGRESS_INTERVAL_SECONDS = 30.0
+
+
 @dataclass
 class CollectStats:
     """Summary of one collection cycle."""
@@ -47,6 +51,29 @@ class CollectStats:
     batches_failed: int = 0
     queue_size: int = 0
     unreadable_files: list[str] = field(default_factory=list)
+
+
+class _Progress:
+    """Says when a long step, such as a first upload, should report again."""
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self._clock = clock
+        self._started = self._reported = clock()
+
+    def due(self) -> bool:
+        """Whether the last report, or the start, is long enough ago."""
+        now = self._clock()
+        if now - self._reported < PROGRESS_INTERVAL_SECONDS:
+            return False
+        self._reported = now
+        return True
+
+    def estimate(self, done: int, left: int) -> str:
+        """The time left at the speed so far, in words; empty when unknown."""
+        if done == 0:
+            return ""
+        minutes = (self._clock() - self._started) / done * left / 60
+        return f", about {minutes:.0f} min left" if minutes >= 1 else ", less than a minute left"
 
 
 def _chunks(events: list[UsageEvent], size: int) -> Iterable[list[UsageEvent]]:
@@ -85,13 +112,20 @@ class Collector:
         self._usage_sources = usage_sources
         self._limit_sources = limit_sources or []
         self._dry_run = dry_run
+        self._clock: Callable[[], float] = time.monotonic
+        self._stopping = threading.Event()
 
     def collect_once(self, poll_limits: bool = True) -> CollectStats:
-        """Run one full cycle: tail, optionally poll limits, then drain."""
+        """Run one full cycle: optionally poll limits, tail, then drain.
+
+        The limits go first: they tell the server that this computer has a plan,
+        which decides how it books the usage. After the usage, the whole history
+        of a new computer would be booked twice.
+        """
         stats = CollectStats()
-        self._tail_usage(stats)
         if poll_limits:
             self._poll_limits(stats)
+        self._tail_usage(stats)
         if not self._dry_run:
             self._drain(stats)
         stats.queue_size = self._state.queue_size()
@@ -131,6 +165,8 @@ class Collector:
         Limit sources are polled on their own (usually slower) cadence.
         """
         clock = monotonic if monotonic is not None else time.monotonic
+        self._clock = clock
+        self._stopping = stop_event
         last_limits = 0.0
         first = True
         while not stop_event.is_set():
@@ -153,10 +189,19 @@ class Collector:
     def _tail_usage(self, stats: CollectStats) -> None:
         """Discover and incrementally parse every usage source's files."""
         machine = machine_info(self._config)
+        progress = _Progress(self._clock)
         for source in self._usage_sources:
             source_key = f"{source.provider}:{type(source).__name__}"
             for file in source.discover():
+                if self._stopping.is_set():
+                    return
                 stats.files_scanned += 1
+                if progress.due():
+                    logger.info(
+                        "reading: {} files and {} events so far",
+                        stats.files_scanned,
+                        stats.events_found,
+                    )
                 path_str = str(file.path)
                 stored = self._state.get_offset(source_key, path_str)
                 offset = 0 if stored is None else stored.offset
@@ -205,10 +250,19 @@ class Collector:
 
     def _drain(self, stats: CollectStats) -> None:
         """Upload queued batches until one fails or the queue empties."""
-        while True:
+        progress = _Progress(self._clock)
+        while not self._stopping.is_set():
             pending = self._state.pending(1)
             if not pending:
                 break
+            if progress.due():
+                left = self._state.queue_size()
+                logger.info(
+                    "sending: {} batches done, {} to go{}",
+                    stats.batches_uploaded,
+                    left,
+                    progress.estimate(stats.batches_uploaded, left),
+                )
             batch = pending[0]
             if self._uploader.send(batch.kind, batch.payload):
                 self._state.mark_uploaded(batch.id)

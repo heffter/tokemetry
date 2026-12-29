@@ -1,7 +1,7 @@
 # tokemetry-server: FastAPI service (ingest, query API, engines, alerting).
 [project]
 name = "tokemetry-server"
-version = "0.2.0"
+version = "0.2.1"
 description = "tokemetry central server: ingest, query API, engines, alerting"
 requires-python = ">=3.12"
 dependencies = [

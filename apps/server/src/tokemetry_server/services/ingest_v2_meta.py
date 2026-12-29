@@ -32,6 +32,7 @@ from tokemetry_core.usage_v2 import AggregateImportV2, LimitSnapshotV2
 from tokemetry_server.db import models
 from tokemetry_server.db.upsert import daily_rollups_upsert
 from tokemetry_server.services.billing_mode import has_plan, settle_plan_usage
+from tokemetry_server.services.ledger_lock import lock_ledger
 from tokemetry_server.services.sources import SourceRegistryService
 
 
@@ -67,6 +68,8 @@ class MetaIngestV2Service:
         flood control); the rest are silently dropped, so ``accepted`` may be
         less than ``len(snapshots)``.
         """
+        # A plan seen for the first time changes how usage is priced.
+        await lock_ledger(self._session)
         sources = SourceRegistryService(self._session)
         source_cache: dict[tuple[str, str, str | None], int] = {}
         last_ts: dict[tuple[int | None, str, str], datetime] = {}

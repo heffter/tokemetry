@@ -2,7 +2,7 @@
 
 Static-first public website for tokemetry: self-hosted tracking of AI usage, costs and limits for every provider.
 
-The pages describe the product as it is today (version 0.2.0). Keep them in line with the docs in the repository: no claim that is not true in the code.
+The pages describe the product as it is today (version 0.2.1). Keep them in line with the docs in the repository: no claim that is not true in the code.
 
 ## Development
 

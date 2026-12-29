@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_server.db import models
 from tokemetry_server.db.base import Base
 from tokemetry_server.services.data_quality import DataQualityService
+from tokemetry_server.services.ledger_lock import lock_ledger
 from tokemetry_server.services.retention import (
     ALERT_EVENTS,
     AUDIT_RECORDS,
@@ -375,6 +376,10 @@ async def run_retention_sweep(
     result = RetentionSweepResult()
     dq = DataQualityService(session, dedup_window_seconds=dedup_window_seconds)
     specs = _simple_specs()
+    if policy.is_deletion_active(RAW_EVENTS):
+        # An event that arrives between the check of a day's totals and the
+        # deletion of the day would be lost.
+        await lock_ledger(session)
 
     for category in RETENTION_CATEGORIES:
         rule = policy.rules[category]

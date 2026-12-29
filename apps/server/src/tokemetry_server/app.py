@@ -52,7 +52,7 @@ from tokemetry_server.providers import build_registry
 from tokemetry_server.services.alerting.engine import AlertEngine
 from tokemetry_server.services.alerting.notifiers import build_notifiers
 from tokemetry_server.services.alerting.seed import seed_default_alert_rules
-from tokemetry_server.services.billing_mode import settle_known_plans
+from tokemetry_server.services.billing_mode import settle_known_plans, settle_overrides
 from tokemetry_server.services.broadcast import Broadcaster
 from tokemetry_server.services.channel_config import resolve_channel_settings
 from tokemetry_server.services.cost import CostEngine
@@ -136,8 +136,9 @@ async def _alert_loop(
 
 #: Events priced per transaction. A SQLite database has one writer at a time, so
 #: a long transaction would make uploads and sign-ins wait, on slow hardware
-#: longer than they are willing to.
-_COST_COMMIT_EVERY = 50
+#: longer than they are willing to. Each one also totals the days it touched
+#: again, so very short ones take far longer altogether.
+_COST_COMMIT_EVERY = 250
 #: Seconds between two of those transactions. SQLite does not queue its writers:
 #: one that waits looks again every 0.1 s and would find the next transaction.
 _COST_PAUSE_SECONDS = 0.25
@@ -186,8 +187,11 @@ async def _cost_loop(
                     await settle_known_plans(
                         session, billing_mode_overrides, datetime.now(UTC)
                     )
+                    again = await settle_overrides(session, billing_mode_overrides)
                     await session.commit()
                 settled = True
+                if again:
+                    logger.info("billing mode overrides: {} events are priced again", again)
             priced = await sweep_costs_in_chunks(
                 session_factory, batch_size, billing_mode_overrides, roots
             )

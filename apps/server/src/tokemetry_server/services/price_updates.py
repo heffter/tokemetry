@@ -36,6 +36,7 @@ from tokemetry_core.pricing.table import base_model_id
 from tokemetry_server.db import models
 from tokemetry_server.services import audit
 from tokemetry_server.services.data_quality import DataQualityService
+from tokemetry_server.services.ledger_lock import lock_ledger
 from tokemetry_server.services.litellm_sync import (
     fetch_litellm_prices,
     import_rate_cards_from_data,
@@ -300,6 +301,7 @@ async def price_waiting_events(
     Returns:
         How many events are priced again.
     """
+    await lock_ledger(session)
     keys = {(provider, base_model_id(model)) for provider, model in served}
     cost, event = models.ComputedCost, models.UsageEventV2
     incomplete = and_(

@@ -27,6 +27,7 @@ from tokemetry_core.projects import DEFAULT_ROOTS
 
 from tokemetry_server.db import models
 from tokemetry_server.services import audit
+from tokemetry_server.services.ledger_lock import lock_ledger
 from tokemetry_server.services.rollups import refresh_rollups_for_days
 
 # Table keys reported in the per-table counts (stable order).
@@ -219,6 +220,8 @@ async def execute_deletion(
         EmptyCriteriaError: If no criteria were supplied.
         DeletionDigestMismatchError: If the data changed since the dry run.
     """
+    # Before the check: nothing may arrive between it and the deletion.
+    await lock_ledger(session)
     preview = await preview_deletion(session, criteria)
     if preview.digest != expected_digest:
         raise DeletionDigestMismatchError(

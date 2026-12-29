@@ -28,6 +28,7 @@ from tokemetry_server.db import models
 from tokemetry_server.providers import build_registry
 from tokemetry_server.scopes import ADMIN_PRICING
 from tokemetry_server.services.cost import CostEngine
+from tokemetry_server.services.ledger_lock import lock_ledger
 from tokemetry_server.services.litellm_sync import (
     PriceListError,
     fetch_litellm_prices,
@@ -126,6 +127,7 @@ async def recompute(
     Also hot-swaps the ingest cost function so subsequent ingests use the
     updated prices without a restart.
     """
+    await lock_ledger(session)
     table = await load_pricing_table(session)
     engine = CostEngine(table, build_registry())
 

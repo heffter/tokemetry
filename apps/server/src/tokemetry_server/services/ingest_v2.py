@@ -37,6 +37,7 @@ from tokemetry_core.usage_v2 import UsageEventV2
 
 from tokemetry_server.db import models
 from tokemetry_server.services.data_quality import DataQualityService
+from tokemetry_server.services.ledger_lock import lock_ledger
 from tokemetry_server.services.logical_requests import LogicalRequestService
 from tokemetry_server.services.privacy import PrivacyValidator
 from tokemetry_server.services.revisions import ConflictMode, Outcome, RevisionEngine
@@ -157,6 +158,8 @@ class IngestV2Service:
         source_cache: dict[tuple[str, str, str | None], int] = {}
         batch_source_id: int | None = None
         now = datetime.now(UTC)
+        await lock_ledger(self._session)
+        await self._engine.preload(cleaned)
         for event in cleaned:
             source_id = await self._resolve_source(event, token_label, source_cache)
             if batch_source_id is None:

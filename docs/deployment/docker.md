@@ -21,7 +21,7 @@ If you want Postgres, or no container at all, see [server.md](server.md).
 ## Try it
 
 ```bash
-docker run --rm -p 127.0.0.1:8787:8787 -e TOKEMETRY_API_BOOTSTRAP_TOKEN=try-me ghcr.io/heffter/tokemetry-server:0.2.0
+docker run --rm -p 127.0.0.1:8787:8787 -e TOKEMETRY_API_BOOTSTRAP_TOKEN=try-me ghcr.io/heffter/tokemetry-server:0.2.1
 ```
 
 Open `http://localhost:8787` and enter the token `try-me`. The pages are empty
@@ -202,7 +202,7 @@ Leave a setting you do not need out, or keep the `#` in front of it.
 |---|---|
 | `TOKEMETRY_API_BOOTSTRAP_TOKEN` | The administrator token. Without it nobody can sign in to a new server. |
 | `TOKEMETRY_TIMEZONE` | Time zone for the quiet hours of alerts, for example `Europe/Budapest`. Default: `UTC`. |
-| `TOKEMETRY_BILLING_MODE_OVERRIDES` | Only needed when the server does not recognize a flat subscription by itself: `name=subscription` for each computer, separated by commas, with the machine name from the dashboard. `name=api_billed` says the opposite. |
+| `TOKEMETRY_BILLING_MODE_OVERRIDES` | Only needed when the server does not recognize a flat subscription by itself: `name=subscription` for each computer, separated by commas, with the machine name from the dashboard. `name=api_billed` says the opposite. Usage from before is booked again at the next start. |
 | `TOKEMETRY_SUBSCRIPTION_MONTHLY_USD` | What you pay for subscriptions per month. The dashboard then compares it with what the same usage would cost at API prices. |
 | `TOKEMETRY_DASHBOARD_URL` | Address of the dashboard, so that tapping an ntfy notification opens it. |
 | `TOKEMETRY_PRICE_UPDATES_ENABLED` | `true` by default: the server downloads the public price list from GitHub once a day. With `false` it makes no such connection, and prices only change by hand. |

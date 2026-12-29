@@ -32,6 +32,7 @@ from tokemetry_server.db.upsert import (
     machine_upsert,
 )
 from tokemetry_server.services.data_quality import DataQualityService
+from tokemetry_server.services.ledger_lock import lock_ledger
 from tokemetry_server.services.logical_requests import LogicalRequestService
 from tokemetry_server.services.privacy import without_content
 from tokemetry_server.services.registries import (
@@ -177,6 +178,7 @@ class IngestService:
         for event in events:
             validate_event(event)
         deduped = _dedupe_keep_max(events)
+        await lock_ledger(self._session)
         await self._apply_registry_policy(deduped)
         await self._touch_machine(machine)
 
@@ -223,6 +225,7 @@ class IngestService:
         source_id = await self._sources.resolve_or_create(
             source, latest or datetime.now(UTC), machine=machine.name
         )
+        await engine.preload(events)
         for event in events:
             cost = self._cost_fn(event) if self._cost_fn is not None else None
             await engine.apply(

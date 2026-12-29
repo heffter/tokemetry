@@ -17,13 +17,14 @@ fees (FR-PRICE-013). Cost never rejects or blocks ingest.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from itertools import batched
 
 from loguru import logger
-from sqlalchemy import select
+from sqlalchemy import case, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_core.pricing.strategies.defaults import default_v2_pricing_registry
 from tokemetry_core.registry import ProviderRegistry
@@ -32,10 +33,18 @@ from tokemetry_core.usage_v2 import SourceType, UsageEventV2
 from tokemetry_server.db import models
 from tokemetry_server.services.billing_mode import SUBSCRIPTION, has_plan, resolve_billing_mode
 from tokemetry_server.services.computed_costs import record_cost
-from tokemetry_server.services.pricing_v2 import current_pricing_version, resolve_rate
+from tokemetry_server.services.price_updates import FIRST_CARD_FROM
+from tokemetry_server.services.pricing_v2 import (
+    ResolvedRate,
+    current_pricing_version,
+    resolve_rate,
+)
 
 #: Quantum for summed cost amounts: one micro-unit of currency.
 _QUANTUM = Decimal("0.000001")
+
+#: Events per query of :meth:`CostEngineV2.preload`.
+_PRELOAD_CHUNK = 500
 
 #: Event token counter attribute -> its unit type.
 _TOKEN_UNITS: dict[str, str] = {
@@ -71,6 +80,24 @@ class PriceInputs:
     machine: str | None
 
 
+def _row_inputs(row: models.UsageEventV2, billable_units: dict[str, float]) -> PriceInputs:
+    """What the cost of a ledger row is computed from."""
+    started = row.ts_started
+    return PriceInputs(
+        provider=row.provider,
+        native_model=row.native_model,
+        at=started if started.tzinfo is not None else started.replace(tzinfo=UTC),
+        service_tier=row.service_tier,
+        token_counts={
+            unit_type: getattr(row, counter) for counter, unit_type in _TOKEN_UNITS.items()
+        },
+        reasoning_tokens=row.reasoning_tokens,
+        billable_units=billable_units,
+        source_id=row.source_id,
+        machine=row.machine,
+    )
+
+
 class CostEngineV2:
     """Prices final attempt events against the rate cards."""
 
@@ -94,6 +121,78 @@ class CostEngineV2:
         self._registry = registry if registry is not None else default_v2_pricing_registry()
         self._billing_mode_overrides: Mapping[str, str] = billing_mode_overrides or {}
         self._plans: dict[tuple[str, str], bool] = {}
+        # An engine lives for one batch, within one transaction: what it has
+        # looked up holds for all of its events (Task 84).
+        self._rates: dict[tuple[str, str, str, date, str | None], ResolvedRate | None] = {}
+        self._cards: tuple[object, ...] | None = None
+        self._sources: dict[int, tuple[str, str] | None] = {}
+        self._costs: dict[tuple[str, str], list[models.ComputedCost]] = {}
+
+    async def preload(self, rows: Sequence[models.UsageEventV2]) -> None:
+        """Read the cost rows of a batch at once, for the calls after it."""
+        cost = models.ComputedCost
+        for row in rows:
+            self._costs[(row.provider, row.event_id)] = []
+        for keys in batched(list(self._costs), _PRELOAD_CHUNK):
+            for found in await self._session.scalars(
+                select(cost).where(tuple_(cost.provider, cost.event_id).in_(keys))
+            ):
+                self._costs[(found.provider, found.event_id)].append(found)
+
+    async def warm(
+        self,
+        rows: Sequence[models.UsageEventV2],
+        units: Mapping[tuple[str, str], dict[str, float]],
+    ) -> None:
+        """Look up the rates of a batch before the caller locks the ledger."""
+        self._cards = await self._cards_state()
+        for row in rows:
+            await self._compute(
+                _row_inputs(row, units.get((row.provider, row.event_id), {}))
+            )
+
+    async def refresh(self) -> None:
+        """Forget the rates if they changed since :meth:`warm`."""
+        if await self._cards_state() != self._cards:
+            self._rates.clear()
+
+    async def _cards_state(self) -> tuple[object, ...]:
+        """Differs after a rate card was added, replaced or closed, or begins earlier."""
+        card = models.RateCard
+        cards = await self._session.execute(
+            select(
+                func.max(card.id),
+                func.count(card.effective_to),
+                func.max(card.effective_to),
+                func.count(case((card.effective_from <= FIRST_CARD_FROM, 1))),
+            )
+        )
+        return (*cards.one(), await current_pricing_version(self._session))
+
+    async def _rate(self, inputs: PriceInputs, unit_type: str) -> ResolvedRate | None:
+        """The rate for one unit of an event."""
+        key = (
+            inputs.provider, inputs.native_model, unit_type, inputs.at.date(), inputs.service_tier
+        )
+        if key not in self._rates:
+            self._rates[key] = await resolve_rate(
+                self._session, inputs.provider, inputs.native_model, unit_type,
+                inputs.at, tier=inputs.service_tier,
+            )
+        return self._rates[key]
+
+    async def _source(self, source_id: int) -> tuple[str, str] | None:
+        """The type and the billing mode of a source, or None if absent."""
+        if source_id not in self._sources:
+            found = (
+                await self._session.execute(
+                    select(models.Source.type, models.Source.billing_mode).where(
+                        models.Source.id == source_id
+                    )
+                )
+            ).one_or_none()
+            self._sources[source_id] = None if found is None else (found[0], found[1])
+        return self._sources[source_id]
 
     async def compute_and_record(
         self, event: UsageEventV2, pricing_version: str | None = None
@@ -132,22 +231,7 @@ class CostEngineV2:
         """Price a ledger row (the async worker path); None if not final."""
         if row.event_kind != "attempt" or row.finality != "final":
             return None
-        started = row.ts_started
-        at = started if started.tzinfo is not None else started.replace(tzinfo=UTC)
-        inputs = PriceInputs(
-            provider=row.provider,
-            native_model=row.native_model,
-            at=at,
-            service_tier=row.service_tier,
-            token_counts={
-                unit_type: getattr(row, counter)
-                for counter, unit_type in _TOKEN_UNITS.items()
-            },
-            reasoning_tokens=row.reasoning_tokens,
-            billable_units=billable_units,
-            source_id=row.source_id,
-            machine=row.machine,
-        )
+        inputs = _row_inputs(row, billable_units)
         return await self._record(
             row.provider,
             row.event_id,
@@ -192,16 +276,15 @@ class CostEngineV2:
             subscription_equivalent_amount=subscription_equivalent,
             missing_units={"units": result.missing_units} if result.missing_units else None,
             observed_cost=observed_cost,
+            known=self._costs.pop((provider, event_id), None),
         )
 
     async def _is_on_plan(self, inputs: PriceInputs) -> bool:
         """Whether a collector reported the event from a computer with a plan."""
         if inputs.source_id is None or inputs.machine is None:
             return False
-        kind = await self._session.scalar(
-            select(models.Source.type).where(models.Source.id == inputs.source_id)
-        )
-        if kind != str(SourceType.COLLECTOR):
+        source = await self._source(inputs.source_id)
+        if source is None or source[0] != str(SourceType.COLLECTOR):
             return False
         key = (inputs.provider, inputs.machine)
         if key not in self._plans:
@@ -212,10 +295,8 @@ class CostEngineV2:
         """Return the ``billing_mode`` of the event's source, or None if absent."""
         if source_id is None:
             return None
-        mode: str | None = await self._session.scalar(
-            select(models.Source.billing_mode).where(models.Source.id == source_id)
-        )
-        return mode
+        source = await self._source(source_id)
+        return None if source is None else source[1]
 
     async def _compute(self, inputs: PriceInputs) -> CostResult:
         """Compute the cost of a final attempt (status + amount)."""
@@ -230,10 +311,7 @@ class CostEngineV2:
         priced_any = False
         for unit_type, quantity in consumed.items():
             try:
-                rate = await resolve_rate(
-                    self._session, inputs.provider, inputs.native_model, unit_type,
-                    inputs.at, tier=inputs.service_tier,
-                )
+                rate = await self._rate(inputs, unit_type)
             except Exception as exc:  # resolver failure -> error status, never reject
                 logger.warning(
                     "cost resolution error for {} {}: {}",
@@ -265,13 +343,7 @@ class CostEngineV2:
         strategy = self._registry.pricing_v2(inputs.provider)
         reasoning_rate_available = False
         if strategy.needs_reasoning_rate(inputs.reasoning_tokens):
-            reasoning_rate_available = (
-                await resolve_rate(
-                    self._session, inputs.provider, inputs.native_model,
-                    "reasoning_token", inputs.at, tier=inputs.service_tier,
-                )
-                is not None
-            )
+            reasoning_rate_available = await self._rate(inputs, "reasoning_token") is not None
         return strategy.quantities(
             inputs.token_counts,
             inputs.reasoning_tokens,
@@ -282,10 +354,7 @@ class CostEngineV2:
     async def _zero_consumption_result(self, inputs: PriceInputs) -> CostResult:
         """Price a zero-usage attempt: priced=0 if the model is known, else unpriced."""
         try:
-            rate = await resolve_rate(
-                self._session, inputs.provider, inputs.native_model, "input_token",
-                inputs.at, tier=inputs.service_tier,
-            )
+            rate = await self._rate(inputs, "input_token")
         except Exception as exc:
             logger.warning("cost resolution error for {}: {}", inputs.native_model, exc)
             return CostResult(amount=None, cost_status="error")
