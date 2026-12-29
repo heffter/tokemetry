@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { costStatusOf, sumCostRows } from './costs';
+import { costNote, costStatusOf, sumCostRows } from './costs';
 import type { CostRowV2 } from '@/api/types-v2';
 
 function costRow(overrides: Partial<CostRowV2> = {}): CostRowV2 {
@@ -68,5 +68,32 @@ describe('costStatusOf', () => {
     expect(costStatusOf(costRow({ cost_estimated_usd: '2.00' }))).toBe(
       'partial'
     );
+  });
+});
+
+describe('costNote', () => {
+  const none = { actual_spend_usd: null, subscription_value_usd: null };
+
+  it('is empty when a figure covers everything', () => {
+    expect(costNote({ ...none, actual_spend_usd: '0.10' })).toBe('');
+    expect(
+      costNote({
+        ...none,
+        subscription_value_usd: '2',
+        unpriced_event_count: 0,
+      })
+    ).toBe('');
+  });
+
+  it('tells a missing price from a cost that is still to come', () => {
+    expect(costNote({ ...none, cost_status: 'unpriced' })).toBe('unpriced');
+    expect(costNote({ ...none, unpriced_event_count: 3 })).toBe('unpriced');
+    expect(costNote({ ...none, cost_status: null })).toBe('not calculated yet');
+  });
+
+  it('counts what is missing from a partial sum', () => {
+    expect(
+      costNote({ ...none, actual_spend_usd: '1', unpriced_event_count: 2 })
+    ).toBe('2 unpriced');
   });
 });

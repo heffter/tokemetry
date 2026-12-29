@@ -1,8 +1,13 @@
-# Collector
+# Collector internals
 
-The collector is a small, synchronous daemon that runs on every machine. It
-tails usage sources, polls limit sources, and uploads everything to the
-server through a durable local queue.
+The collector is a small, synchronous daemon that runs on every machine whose
+local usage you want to collect. It tails usage sources, polls limit sources, and
+uploads everything to the server through a durable local queue.
+
+Its only built-in **usage** source today is Claude Code; it has **limit** sources
+for Anthropic, OpenAI Codex and the Z.ai coding plan. Usage of other tools comes
+in another way, see [Connect your tools](../sources.md). To install it, see the
+[collector guide](../deployment/collector.md).
 
 ## Design guarantees
 
@@ -17,7 +22,8 @@ server through a durable local queue.
   after an ambiguous failure is harmless.
 - **Provider-agnostic.** The runner drives the `UsageSource` / `LimitsSource`
   interfaces; sources are built from config by name (`sources.py`). Adding a
-  provider needs no runner change.
+  provider needs no runner change; there is a complete
+  [example](../sources.md#add-your-own-source-to-the-collector).
 
 ## Cycle
 
@@ -38,6 +44,7 @@ Each cycle (`collect_once`):
 tokemetry-collector --config collector.toml            # daemon loop
 tokemetry-collector --config collector.toml --once     # one cycle, exit
 tokemetry-collector --config collector.toml --dry-run  # parse + report only
+tokemetry-collector --config collector.toml --check    # test address and token, upload nothing
 tokemetry-collector --config collector.toml --bootstrap  # one-time history import
 ```
 

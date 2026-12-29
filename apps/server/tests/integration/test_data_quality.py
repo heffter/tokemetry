@@ -138,12 +138,12 @@ class TestFireAndForget:
 
     async def test_record_safe_persists_valid_record(self, async_session: AsyncSession) -> None:
         service = DataQualityService(async_session)
-        await service.record_safe("unknown_provider", "mistral", _TS, detail={"raw": "Mistral"})
+        await service.record_safe("unknown_provider", "acme", _TS, detail={"raw": "Acme"})
         await async_session.commit()
         rows = await service.open_events()
         assert len(rows) == 1
         assert rows[0].kind == "unknown_provider"
-        assert rows[0].subject == "mistral"
+        assert rows[0].subject == "acme"
 
 
 def test_ingest_records_unknown_model_without_rolling_back_event(

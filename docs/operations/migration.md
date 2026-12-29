@@ -26,7 +26,7 @@ controlled procedure and its go/no-go criteria.
 
 1. Pull the new image and start the server; startup runs
    `upgrade_to_head`. Alternatively run Alembic directly:
-   `docker compose run --rm server alembic upgrade head`.
+   `docker compose run --rm --workdir /app/apps/server server alembic upgrade head`.
 2. Watch the logs for the `Running upgrade <from> -> <to>` lines to complete
    with no error.
 

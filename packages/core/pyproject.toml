@@ -1,7 +1,7 @@
 # tokemetry-core: shared domain models, provider abstractions, and pricing logic.
 [project]
 name = "tokemetry-core"
-version = "0.1.0"
+version = "0.2.0"
 description = "Shared models and provider abstractions for tokemetry"
 requires-python = ">=3.12"
 dependencies = [

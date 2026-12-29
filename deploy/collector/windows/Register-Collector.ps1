@@ -8,8 +8,8 @@
     task needs an elevated PowerShell on many machines ("Access is denied").
 
     Creates a task that launches the installed tokemetry-collector against a
-    config file. Run in a PowerShell session as the user who runs Claude Code
-    (the collector reads that user's %USERPROFILE%\.claude).
+    config file. Run in a PowerShell session as the user who runs your AI tools
+    (the collector reads that user's files).
 
 .PARAMETER CollectorPath
     Full path to the tokemetry-collector executable.
@@ -18,7 +18,7 @@
     Full path to the collector TOML configuration file.
 
 .EXAMPLE
-    ./Register-Collector.ps1 -CollectorPath "$env:USERPROFILE\.local\bin\tokemetry-collector.exe" `
+    ./Register-Collector.ps1 -CollectorPath "$env:LOCALAPPDATA\tokemetry\collector\Scripts\tokemetry-collector.exe" `
         -ConfigPath "$env:USERPROFILE\.config\tokemetry\collector.toml"
 #>
 param(

@@ -1,70 +1,72 @@
-# API clients (OpenClaw and others)
+# Read your data from other apps
 
-Everything the dashboard shows is available through the REST API, so other
-applications can consume the same data. This is how you provision access.
+Everything the dashboard shows is available through the REST API. Use it for your
+own scripts, a status bar, a home dashboard or an agent.
 
-## Mint a token
+To send usage **to** Tokemetry, see [Connect your tools](../sources.md).
 
-Create a dedicated token per client so it can be revoked independently:
+## Make a token
+
+In the dashboard: **Settings > API tokens**, kind **Read only**. It sees
+everything and changes nothing. Make one per app, so that you can revoke it
+alone. The token is shown once.
+
+Or with the API and an administrator token:
 
 ```bash
-curl -s -X POST http://<WG_ADDRESS>:8787/api/v1/tokens \
-  -H "Authorization: Bearer <bootstrap-or-admin-token>" \
+curl -s -X POST http://192.168.1.20:8787/api/v1/tokens \
+  -H "Authorization: Bearer <administrator token>" \
   -H "Content-Type: application/json" \
-  -d '{"label": "openclaw", "scopes": ["query:read"]}'
-# => {"label":"openclaw","token":"tkm_...","created_at":"..."}
+  -d '{"label": "my-app", "scopes": ["query:read"]}'
+# => {"label":"my-app","token":"tkm_...", ...}
 ```
 
-Name the scopes the client needs; `query:read` reads everything and changes
-nothing. Without `scopes` a token can only upload, like a collector's.
-
-The plaintext token is returned once. Store it in the client's config. You
-can also mint and revoke tokens from the dashboard Settings view.
+Without `scopes` a token can only upload, like that of a collector.
 
 ## Use it
 
-Send the token as a bearer header on any query endpoint:
+Send the token as a bearer header:
 
 ```bash
-curl -s http://<WG_ADDRESS>:8787/api/v1/summary/now \
+curl -s http://192.168.1.20:8787/api/v1/summary/now \
   -H "Authorization: Bearer tkm_..."
 ```
 
-Useful read endpoints (full list in `/openapi.json`):
+Useful addresses (the full list is in `/openapi.json`):
 
-- `GET /api/v1/summary/now` — gauges, burn rate, prediction, today.
-- `GET /api/v1/usage?group_by=day|model|machine|project|session&from&to`
+- `GET /api/v1/summary/now`: limits, burn rate, prediction, today.
+- `GET /api/v1/usage?group_by=day&from=2026-12-01&to=2026-12-31`; `group_by` also
+  takes `model`, `machine`, `project` and `session`.
 - `GET /api/v1/limits/current`, `GET /api/v1/blocks`
 - `GET /api/v1/sessions`, `GET /api/v1/machines`, `GET /api/v1/cost`
 
-## Revoke
-
-```bash
-curl -s -X DELETE http://<WG_ADDRESS>:8787/api/v1/tokens/openclaw \
-  -H "Authorization: Bearer <admin-token>"
-```
-
-Revoked tokens are rejected immediately.
+The newer `/api/v2` addresses use the same token. They add filters by provider,
+model, source and more, paging, warnings about incomplete data, and CSV export
+(`format=csv`). See the [query reference](../api/query-v2.md). The v1 addresses
+keep working.
 
 ## Live stream
 
-Clients that want push updates can open the WebSocket:
+For updates without polling, open the WebSocket:
 
 ```
-ws://<WG_ADDRESS>:8787/api/v1/stream
+ws://192.168.1.20:8787/api/v1/stream
 ```
 
-Send `{"token": "tkm_..."}` as the first message (or an Authorization header
-with the handshake) and wait for `{"type": "ready"}`. The address takes no token:
-addresses end up in logs. The stream then emits one JSON message per accepted ingest batch
-(`{"type": "events"|"limits", "machine", "accepted"}`).
+Send `{"token": "tkm_..."}` as the first message (or an Authorization header with
+the handshake) and wait for `{"type": "ready"}`. Do not put the token into the
+address: addresses end up in logs. You then get a JSON message for each
+accepted upload of usage: `{"type": "events", "machine", "accepted"}` from a
+collector, `{"type": "events_v2", "machine", "accepted", "updated"}` from a
+gateway or your own code.
 
-## Provider-neutral v2 read API
+## Revoke
 
-The `/api/v2` query endpoints (same bearer auth, scope `query:read`) expose
-usage, costs, attempts, requests, sessions, limits, data-quality, pricing, and
-rollups over the provider-neutral ledger. They add keyset pagination (opaque
-`cursor`/`next_cursor`), a uniform filter surface, bounded time ranges, a
-data-quality `warnings` envelope, and `format=csv` export. See
-[../api/query-v2.md](../api/query-v2.md) for the full contract. The v1 endpoints
-above keep working unchanged during the migration.
+In the dashboard under **Settings > API tokens**, or:
+
+```bash
+curl -s -X DELETE http://192.168.1.20:8787/api/v1/tokens/my-app \
+  -H "Authorization: Bearer <administrator token>"
+```
+
+A revoked token is refused from then on.

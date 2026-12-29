@@ -111,45 +111,37 @@ class ImportResult:
     changes: tuple[RateCardChange, ...]
 
 
-async def _current_open_card(
-    session: AsyncSession, row: RateCardRow
-) -> models.RateCard | None:
-    """The stored open (unclosed) card on ``row``'s grain, latest first."""
-    card = models.RateCard
-    stmt = select(card).where(
-        card.provider == row.provider,
-        card.native_model == row.native_model,
-        card.unit_type == row.unit_type,
-        card.mode == row.mode,
-        card.priority == row.priority,
-        card.effective_to.is_(None),
-        card.service_tier == row.service_tier
-        if row.service_tier is not None
-        else card.service_tier.is_(None),
-        card.context_bracket == row.context_bracket
-        if row.context_bracket is not None
-        else card.context_bracket.is_(None),
-    ).order_by(card.effective_from.desc())
-    return (await session.execute(stmt)).scalars().first()
+#: What tells two cards for the same model unit apart.
+_Grain = tuple[str, str, str, str, int, str | None, str | None]
 
 
-async def _grain_has_any_card(session: AsyncSession, row: RateCardRow) -> bool:
-    """Whether ``row``'s grain has ever had a card, open or closed."""
+def _grain(card: RateCardRow | models.RateCard) -> _Grain:
+    """The identity of a card without its dates."""
+    return (
+        card.provider, card.native_model, card.unit_type, card.mode, card.priority,
+        card.service_tier, card.context_bracket,
+    )
+
+
+async def _stored_cards(
+    session: AsyncSession, providers: set[str]
+) -> tuple[dict[_Grain, models.RateCard], set[_Grain]]:
+    """The latest open card per grain, and every grain that ever had a card.
+
+    Read at once: a price list has thousands of rows.
+    """
     card = models.RateCard
-    stmt = select(card.id).where(
-        card.provider == row.provider,
-        card.native_model == row.native_model,
-        card.unit_type == row.unit_type,
-        card.mode == row.mode,
-        card.priority == row.priority,
-        card.service_tier == row.service_tier
-        if row.service_tier is not None
-        else card.service_tier.is_(None),
-        card.context_bracket == row.context_bracket
-        if row.context_bracket is not None
-        else card.context_bracket.is_(None),
-    ).limit(1)
-    return (await session.execute(stmt)).first() is not None
+    latest: dict[_Grain, models.RateCard] = {}
+    seen: set[_Grain] = set()
+    for item in (
+        await session.execute(
+            select(card).where(card.provider.in_(providers)).order_by(card.effective_from)
+        )
+    ).scalars():
+        seen.add(_grain(item))
+        if item.effective_to is None:
+            latest[_grain(item)] = item
+    return latest, seen
 
 
 async def _first_usage_date(
@@ -250,10 +242,10 @@ async def compute_import_diff(
     """Diff an incoming rate-card set against the stored cards (no persistence)."""
     changes: list[RateCardChange] = []
     first_usage: dict[tuple[str, str], date | None] = {}
+    latest, seen = await _stored_cards(session, {row.provider for row in rows})
     for row in rows:
-        existing = await _current_open_card(session, row)
-        change = _classify(row, existing, effective_from)
-        if change.action == ACTION_NEW and not await _grain_has_any_card(session, row):
+        change = _classify(row, latest.get(_grain(row)), effective_from)
+        if change.action == ACTION_NEW and _grain(row) not in seen:
             key = (row.provider, row.native_model)
             if key not in first_usage:
                 first_usage[key] = await _first_usage_date(session, *key)

@@ -165,8 +165,33 @@ describe('modelLabel', () => {
     expect(modelLabel('claude-3-haiku-20240307')).toBe('Haiku 3');
     expect(modelLabel('claude-3-opus-20240229')).toBe('Opus 3');
   });
-  it('passes through unrecognized ids', () => {
-    expect(modelLabel('gpt-5-turbo-preview')).toBe('gpt-5-turbo-preview');
+  it.each([
+    ['gpt-5', 'GPT-5'],
+    ['gpt-5.5-mini', 'GPT-5.5 Mini'],
+    ['gpt-4o-2024-08-06', 'GPT-4o (2024-08-06)'],
+    ['gpt-oss-120b', 'GPT-OSS 120B'],
+    ['gemini-2.5-flash', 'Gemini 2.5 Flash'],
+    ['gemini-2.5-flash-lite', 'Gemini 2.5 Flash Lite'],
+    ['deepseek-v4-pro', 'DeepSeek V4 Pro'],
+    ['deepseek-chat', 'DeepSeek Chat'],
+    ['grok-4.7', 'Grok 4.7'],
+    ['glm-5.2', 'GLM-5.2'],
+    ['glm-4.5-air', 'GLM-4.5 Air'],
+    ['sonar-pro', 'Sonar Pro'],
+  ])('writes %s as %s', (id, label) => {
+    expect(modelLabel(id)).toBe(label);
+  });
+  it.each([
+    'o3-mini',
+    'mystery-model-9',
+    'openai/gpt-5',
+    'Qwen/Qwen3.5-9B',
+    'us.amazon.ergo-1.0',
+    'claude-instant',
+    'gpt',
+    '',
+  ])('shows the unknown form %s as it is', (id) => {
+    expect(modelLabel(id)).toBe(id);
   });
 });
 

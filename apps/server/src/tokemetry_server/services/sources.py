@@ -20,6 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_core.usage_v2 import SourceRef, SourceType
 
 from tokemetry_server.db import models
+from tokemetry_server.db.backfill import (
+    COLLECTOR_SOURCE_NAME,
+    LEGACY_COLLECTOR_SOURCE_NAME,
+)
 from tokemetry_server.services.data_quality import DataQualityService
 
 #: Default per-source-type staleness thresholds in seconds (FR-SOURCE-005/006).
@@ -33,6 +37,14 @@ DEFAULT_STALE_SECONDS = 1800.0
 
 class SourceRevokedError(Exception):
     """A revoked source tried to report (FR-SOURCE-012)."""
+
+
+def _current(source: SourceRef) -> SourceRef:
+    """``source`` under its present name, so that a sender of the former name of
+    the collector does not start a second source for the same computer."""
+    if source.type == SourceType.COLLECTOR and source.name == LEGACY_COLLECTOR_SOURCE_NAME:
+        return source.model_copy(update={"name": COLLECTOR_SOURCE_NAME})
+    return source
 
 
 class SourceRegistryService:
@@ -56,6 +68,7 @@ class SourceRegistryService:
         known = models.Source
         matches = []
         if source is not None:
+            source = _current(source)
             matches.append(
                 and_(
                     known.type == str(source.type),
@@ -95,6 +108,7 @@ class SourceRegistryService:
             SourceRevokedError: If the source was revoked; the caller's
                 transaction must not be committed.
         """
+        source = _current(source)
         await self.refuse_revoked(source, machine)
         source_type = str(source.type)
         stmt = select(models.Source).where(

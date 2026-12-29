@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import Select, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from tokemetry_core.projects import DEFAULT_ROOTS
 
 from tokemetry_server.db import models
 from tokemetry_server.services import audit
@@ -64,6 +65,7 @@ async def reprice(
     provider: str | None = None,
     native_model: str | None = None,
     billing_mode_overrides: Mapping[str, str] | None = None,
+    roots: Sequence[str] = DEFAULT_ROOTS,
 ) -> RepriceResult:
     """Recompute cost for a range under a new pricing version; audited."""
     version = await bump_pricing_version(session)
@@ -75,7 +77,7 @@ async def reprice(
         billable = await billable_units_for(session, row.provider, row.event_id)
         await engine.compute_and_record_row(row, billable, version)
 
-    await _refresh_affected_rollups(session, rows)
+    await _refresh_affected_rollups(session, rows, roots)
     _audit(
         session, actor, "reprice", provider, native_model,
         {"start": start.isoformat(), "end": end.isoformat(), "affected": len(rows),
@@ -85,7 +87,7 @@ async def reprice(
 
 
 async def _refresh_affected_rollups(
-    session: AsyncSession, rows: Sequence[models.UsageEventV2]
+    session: AsyncSession, rows: Sequence[models.UsageEventV2], roots: Sequence[str]
 ) -> None:
     """Recompute rollups for the days a reprice touched (FR-ROLLUP-009)."""
     bind = session.bind
@@ -95,7 +97,7 @@ async def _refresh_affected_rollups(
         (r.ts_started if r.ts_started.tzinfo else r.ts_started.replace(tzinfo=UTC)).date()
         for r in rows
     }
-    await refresh_rollups_for_days(session, bind.dialect.name, sorted(days))
+    await refresh_rollups_for_days(session, bind.dialect.name, sorted(days), roots)
 
 
 async def revert(
@@ -106,6 +108,7 @@ async def revert(
     end: datetime,
     provider: str | None = None,
     native_model: str | None = None,
+    roots: Sequence[str] = DEFAULT_ROOTS,
 ) -> RepriceResult:
     """Re-activate a named prior pricing version for a range; audited."""
     cost = models.ComputedCost
@@ -138,7 +141,7 @@ async def revert(
         reverted += 1
 
     await session.flush()
-    await _refresh_affected_rollups(session, rows)
+    await _refresh_affected_rollups(session, rows, roots)
     _audit(
         session, actor, "reprice_revert", provider, native_model,
         {"start": start.isoformat(), "end": end.isoformat(), "reverted": reverted,

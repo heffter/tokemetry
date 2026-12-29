@@ -25,12 +25,13 @@ from tokemetry_server.app import sweep_costs_in_chunks
 from tokemetry_server.config import Settings
 from tokemetry_server.db import models
 from tokemetry_server.db.session import create_engine, create_session_factory
+from tokemetry_server.services.billing_mode import settle_known_plans
 
 _EVENT_ID = "req_011Chv6q5GAJgd6YyAmEAwKi"
 _LOGICAL_ID = "lr_01JF8W3Q2K9V7N4M6P5R8T0Y2Z"
 _RANGE = {"from": "2026-12-01T00:00:00Z", "to": "2026-12-31T00:00:00Z"}
 _GATEWAY_NAME = "aiproviderproxy"
-_COLLECTOR_NAME = "claude-code-collector"
+_COLLECTOR_NAME = "collector"
 
 
 def _gateway_event(**overrides: Any) -> dict[str, Any]:
@@ -394,4 +395,122 @@ def test_an_event_that_grows_after_it_was_priced_is_priced_again(
     assert float(second) == pytest.approx(float(first) * 100)
     with read_engine.connect() as conn:
         # Nothing is left that a price revert could bring back.
+        assert conn.execute(sa.text("SELECT count(*) FROM computed_costs")).scalar_one() == 1
+
+
+def _limit(provenance: str = "official", source: str = "collector") -> dict[str, Any]:
+    return {
+        "schema_version": 2, "provider": "anthropic", "window_kind": "five_hour",
+        "ts": "2026-12-11T10:00:00Z", "utilization_pct": 5.0, "machine": "devbox-01",
+        "provenance": provenance,
+        "source": {
+            "type": source, "name": "devbox-01", "version": "1", "instance_id": "devbox-01",
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("limit", "expected"),
+    [
+        (_limit(), "subscription"),
+        # Limits of an API key, seen by a gateway, say nothing about a plan.
+        (_limit("local_estimate", "gateway"), "api_billed"),
+        (_limit("official", "gateway"), "api_billed"),
+        (None, "api_billed"),
+    ],
+)
+def test_a_plan_is_recognized_without_a_setting(
+    client: TestClient,
+    auth: dict[str, str],
+    settings: Settings,
+    read_engine: sa.Engine,
+    limit: dict[str, Any] | None,
+    expected: str,
+) -> None:
+    """A collector sends its history first; the limits show the plan later."""
+    _send_collector(client, auth)
+    _price_everything(settings)
+    if limit is not None:
+        for _ in range(2):
+            response = client.post(
+                "/api/v2/ingest/limits",
+                json={"schema_version": 2, "snapshots": [limit]}, headers=auth,
+            )
+            assert response.status_code == 200, response.text
+    _price_everything(settings)
+    with read_engine.connect() as conn:
+        costs = conn.execute(sa.text("SELECT billing_mode FROM computed_costs WHERE active"))
+        assert [row[0] for row in costs] == [expected]
+        rollups = conn.execute(sa.text("SELECT billing_mode FROM daily_rollups"))
+        assert [row[0] for row in rollups] == [expected]
+
+
+def test_traffic_of_a_gateway_is_not_taken_for_the_plan(
+    client: TestClient, auth: dict[str, str], settings: Settings, read_engine: sa.Engine
+) -> None:
+    """A gateway on the same computer may use an API key."""
+    client.post(
+        "/api/v2/ingest/limits",
+        json={"schema_version": 2, "snapshots": [_limit()]}, headers=auth,
+    )
+    _send_gateway(client, auth, machine="devbox-01")
+    _price_everything(settings)
+    with read_engine.connect() as conn:
+        costs = conn.execute(sa.text("SELECT billing_mode FROM computed_costs WHERE active"))
+        assert [row[0] for row in costs] == ["api_billed"]
+
+
+def test_the_plans_of_an_older_server_are_taken_into_account_once(
+    client: TestClient, auth: dict[str, str], settings: Settings, read_engine: sa.Engine
+) -> None:
+    """Before 0.2.0 the limits were stored, but the usage stayed money spent."""
+
+    def modes() -> list[str]:
+        with read_engine.connect() as conn:
+            query = "SELECT billing_mode FROM computed_costs WHERE active"
+            return [row[0] for row in conn.execute(sa.text(query))]
+
+    def settle(overrides: dict[str, str]) -> bool:
+        async def run() -> bool:
+            engine = create_engine(settings)
+            try:
+                async with create_session_factory(engine)() as session:
+                    done = await settle_known_plans(session, overrides, datetime.now(UTC))
+                    await session.commit()
+                    return done
+            finally:
+                await engine.dispose()
+
+        return asyncio.run(run())
+
+    body = {"schema_version": 2, "snapshots": [_limit()]}
+    assert client.post("/api/v2/ingest/limits", json=body, headers=auth).status_code == 200
+    _send_collector(client, auth)
+    _price_everything(settings)
+    with read_engine.begin() as conn:  # as 0.1.0 left it
+        conn.execute(sa.text("UPDATE computed_costs SET billing_mode = 'api_billed'"))
+
+    assert settle({})
+    _price_everything(settings)
+    assert modes() == ["subscription"]
+    assert not settle({})
+
+
+def test_a_setting_of_the_owner_is_not_settled_again(
+    client: TestClient, auth: dict[str, str], settings: Settings, read_engine: sa.Engine
+) -> None:
+    body = {"schema_version": 2, "snapshots": [_limit()]}
+    client.post("/api/v2/ingest/limits", json=body, headers=auth)
+    _send_collector(client, auth)
+    _price_everything(settings, {"devbox-01": "api_billed"})
+
+    async def run() -> None:
+        engine = create_engine(settings)
+        async with create_session_factory(engine)() as session:
+            await settle_known_plans(session, {"devbox-01": "api_billed"}, datetime.now(UTC))
+            await session.commit()
+        await engine.dispose()
+
+    asyncio.run(run())
+    with read_engine.connect() as conn:
         assert conn.execute(sa.text("SELECT count(*) FROM computed_costs")).scalar_one() == 1

@@ -108,3 +108,12 @@ def test_recommendations_sorted_by_severity() -> None:
     ranks = {"critical": 0, "warning": 1, "info": 2}
     severities = [ranks[r.severity] for r in recs]
     assert severities == sorted(severities)
+
+
+def test_routing_advice_is_the_same_for_every_provider() -> None:
+    for model, advised in (
+        ("gpt-5", True), ("gemini-2.5-pro", True), ("claude-haiku-4-5", False),
+        ("gpt-5-mini", False), ("gemini-2.5-flash", False),
+    ):
+        recs = evaluate_rules(_scorecard(top_models=[(model, 0.9)]), [], [])
+        assert ("model_routing" in _ids(recs)) is advised, model

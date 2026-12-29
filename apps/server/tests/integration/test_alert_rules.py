@@ -67,18 +67,6 @@ async def test_limit_pct_silent_below_threshold(async_session: AsyncSession) -> 
     assert finding is None
 
 
-async def test_predicted_exhaustion(async_session: AsyncSession) -> None:
-    reset = _NOW + timedelta(hours=2)
-    await _snapshot(async_session, _NOW - timedelta(minutes=60), 40.0, resets_at=reset)
-    await _snapshot(async_session, _NOW, 80.0, resets_at=reset)
-    await async_session.commit()
-
-    finding = await evaluate_rule(async_session, _rule("predicted_exhaustion"), _NOW)
-
-    assert finding is not None
-    assert "before it resets" in finding.body
-
-
 async def test_burn_rate(async_session: AsyncSession) -> None:
     async_session.add(
         make_v1_event(

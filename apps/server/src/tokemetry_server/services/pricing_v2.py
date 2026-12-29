@@ -26,6 +26,7 @@ from typing import Any
 
 from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tokemetry_core.normalization import normalize_provider
 from tokemetry_core.pricing.table import base_model_id
 
 from tokemetry_server.db import models
@@ -126,6 +127,12 @@ async def resolve_rate(
                 currency=card.currency,
                 source=card.source,
             )
+    # Usage keeps the provider name it came with; the prices know only one.
+    known_as = normalize_provider(provider)
+    if known_as != provider:
+        return await resolve_rate(
+            session, known_as, native_model, unit_type, at, tier, mode, context_bracket
+        )
     return None
 
 

@@ -11,6 +11,8 @@ export interface UsageBucket {
   cost_usd: string | null;
   /** Subscription-equivalent value; never added to cost_usd (D-007). */
   subscription_value_usd?: string | null;
+  /** Part of total_tokens. */
+  reasoning_tokens?: number;
 }
 
 export interface UsageResponse {
@@ -31,7 +33,9 @@ export interface Limit {
   derived_reset: boolean;
 }
 
+/** The limit window, of any provider, that will run out first. */
 export interface Prediction {
+  provider: string;
   window_kind: string;
   utilization_pct: number;
   slope_pct_per_min: number;
@@ -61,7 +65,9 @@ export interface Overview {
   cache_write_short_tokens: number;
   cache_write_long_tokens: number;
   total_tokens: number;
+  /** API spend only. */
   cost_usd: string | null;
+  subscription_value_usd: string | null;
   session_count: number;
   machine_count: number;
   first_event: string | null;
@@ -75,6 +81,9 @@ export interface Block {
   cost_usd: string | null;
   peak_tokens_per_min: number;
   end_utilization_pct: number | null;
+  /** Two figures that are never added (D-007). */
+  actual_spend_usd: string | null;
+  subscription_value_usd: string | null;
 }
 
 export interface SessionSummary {
@@ -87,6 +96,9 @@ export interface SessionSummary {
   message_count: number;
   total_tokens: number;
   cost_usd: string | null;
+  /** From the computed costs; never added to each other (D-007). */
+  actual_spend_usd: string | null;
+  subscription_value_usd: string | null;
 }
 
 export interface SessionEvent {
@@ -125,6 +137,9 @@ export interface Scorecard {
   cache_read_tokens: number;
   cache_write_tokens: number;
   total_turns: number;
+  /** From the computed costs; never added to each other (D-007). */
+  actual_spend_usd: string | null;
+  subscription_value_usd: string | null;
   cache_hit_rate: number;
   output_per_turn: number;
   generation_share: number;
@@ -175,6 +190,8 @@ export interface Anomaly {
   total_tokens: number;
   cost_usd: number | null;
   cache_hit_rate: number;
+  actual_spend_usd: number | null;
+  subscription_value_usd: number | null;
 }
 
 export interface AnomalyReport {

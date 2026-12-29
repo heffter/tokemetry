@@ -365,6 +365,8 @@ export interface paths {
         /**
          * Limits History
          * @description Return a window's utilization history over the last ``hours``.
+         *
+         *     Give ``provider`` too: two providers can have a window of the same name.
          */
         get: operations["limits_history_api_v1_limits_history_get"];
         put?: never;
@@ -1115,6 +1117,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/pricing/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Price Updates Endpoint
+         * @description Report the automatic price updates: whether they run, and the last ones.
+         */
+        get: operations["price_updates_endpoint_api_v2_pricing_updates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/pricing/{rate_card_id}/close": {
         parameters: {
             query?: never;
@@ -1360,7 +1382,7 @@ export interface paths {
         head?: never;
         /**
          * Update Source
-         * @description Mutate a source's label and billing mode (event identity unchanged).
+         * @description Mutate a source's label, billing mode or revocation (identity unchanged).
          */
         patch: operations["update_source_api_v2_sources__source_id__patch"];
         trace?: never;
@@ -1599,6 +1621,8 @@ export interface components {
          * @description One flagged session and why it stood out.
          */
         AnomalyOut: {
+            /** Actual Spend Usd */
+            actual_spend_usd?: number | null;
             /** Cache Hit Rate */
             cache_hit_rate: number;
             /** Cost Usd */
@@ -1611,6 +1635,8 @@ export interface components {
             session_id: string;
             /** Severity Score */
             severity_score: number;
+            /** Subscription Value Usd */
+            subscription_value_usd?: number | null;
             /** Total Tokens */
             total_tokens: number;
         };
@@ -1631,6 +1657,8 @@ export interface components {
          * @description One final attempt event with lifecycle and usage fields (FR-QUERY-002).
          */
         AttemptOut: {
+            /** Actual Spend Usd */
+            actual_spend_usd?: string | null;
             /** Agent Id */
             agent_id: string | null;
             /** Cache Read Tokens */
@@ -1639,6 +1667,8 @@ export interface components {
             cache_write_long_tokens: number;
             /** Cache Write Short Tokens */
             cache_write_short_tokens: number;
+            /** Cost Status */
+            cost_status?: string | null;
             /** Cost Usd */
             cost_usd: string | null;
             /** Event Id */
@@ -1671,6 +1701,8 @@ export interface components {
             sources: string[];
             /** Span Id */
             span_id: string | null;
+            /** Subscription Value Usd */
+            subscription_value_usd?: string | null;
             /** Success */
             success: boolean;
             /** Trace Id */
@@ -1717,6 +1749,8 @@ export interface components {
          * @description One reconstructed 5-hour usage block.
          */
         BlockOut: {
+            /** Actual Spend Usd */
+            actual_spend_usd?: string | null;
             /** Cost Usd */
             cost_usd: string | null;
             /** End */
@@ -1727,6 +1761,8 @@ export interface components {
             peak_tokens_per_min: number;
             /** Start */
             start: string;
+            /** Subscription Value Usd */
+            subscription_value_usd?: string | null;
             /** Total Tokens */
             total_tokens: number;
         };
@@ -2546,16 +2582,20 @@ export interface components {
             output_tokens: number;
             /** Session Count */
             session_count: number;
+            /** Subscription Value Usd */
+            subscription_value_usd?: string | null;
             /** Total Tokens */
             total_tokens: number;
         };
         /**
          * PredictionOut
-         * @description Extrapolated exhaustion for a limit window.
+         * @description The limit window, of any provider, that will run out first.
          */
         PredictionOut: {
             /** Predicted Exhaustion At */
             predicted_exhaustion_at: string | null;
+            /** Provider */
+            provider: string;
             /** Resets At */
             resets_at: string | null;
             /** Slope Pct Per Min */
@@ -2594,6 +2634,20 @@ export interface components {
              * @default manual
              */
             source: string;
+        };
+        /**
+         * PriceUpdatesOut
+         * @description When the prices were last checked and changed by themselves.
+         */
+        PriceUpdatesOut: {
+            /** Changed At */
+            changed_at: string | null;
+            /** Checked At */
+            checked_at: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Interval Hours */
+            interval_hours: number;
         };
         /**
          * PricingOut
@@ -2964,6 +3018,8 @@ export interface components {
          * @description A logical request with its attempt-chain aggregates (FR-TRACE-007/012).
          */
         RequestOut: {
+            /** Actual Spend Usd */
+            actual_spend_usd?: string | null;
             /** Attempt Count */
             attempt_count: number;
             /** Cost Usd */
@@ -2982,12 +3038,19 @@ export interface components {
             routing_reason: string | null;
             /** Session Id */
             session_id: string | null;
+            /** Subscription Value Usd */
+            subscription_value_usd?: string | null;
             /** Total Tokens */
             total_tokens: number;
             /** Ts First */
             ts_first: string | null;
             /** Ts Last */
             ts_last: string | null;
+            /**
+             * Unpriced Event Count
+             * @default 0
+             */
+            unpriced_event_count: number;
             /** Winning Attempt Id */
             winning_attempt_id: string | null;
         };
@@ -3192,6 +3255,8 @@ export interface components {
          * @description Global optimization scorecard.
          */
         ScorecardOut: {
+            /** Actual Spend Usd */
+            actual_spend_usd: string;
             /** Cache Hit Rate */
             cache_hit_rate: number;
             /** Cache Read Tokens */
@@ -3214,6 +3279,8 @@ export interface components {
             session_count: number;
             /** Sidechain Share */
             sidechain_share: number;
+            /** Subscription Value Usd */
+            subscription_value_usd: string;
             /** Top Models */
             top_models: [
                 string,
@@ -3260,6 +3327,8 @@ export interface components {
          * @description One usage event in a session drill-down (metadata only).
          */
         SessionEventOut: {
+            /** Actual Spend Usd */
+            actual_spend_usd?: string | null;
             /** Cache Read Tokens */
             cache_read_tokens: number;
             /** Cache Write Long Tokens */
@@ -3274,6 +3343,8 @@ export interface components {
             model: string;
             /** Output Tokens */
             output_tokens: number;
+            /** Subscription Value Usd */
+            subscription_value_usd?: string | null;
             /** Total Tokens */
             total_tokens: number;
             /** Ts */
@@ -3379,11 +3450,15 @@ export interface components {
         SourceType: "collector" | "gateway" | "sdk" | "importer" | "manual";
         /**
          * SourceUpdateRequest
-         * @description Mutable source fields (label and billing mode); event identity is fixed.
+         * @description Mutable source fields; event identity is fixed.
+         *
+         *     ``revoked: false`` undoes ``POST /sources/{id}/revoke``.
          */
         SourceUpdateRequest: {
             /** Billing Mode */
             billing_mode?: string | null;
+            /** Revoked */
+            revoked?: boolean | null;
             /** Token Label */
             token_label?: string | null;
         };
@@ -3428,6 +3503,8 @@ export interface components {
             by_model: components["schemas"]["UsageBucketOut"][];
             /** Cost Usd */
             cost_usd: string | null;
+            /** Subscription Value Usd */
+            subscription_value_usd?: string | null;
             /** Total Tokens */
             total_tokens: number;
         };
@@ -3435,9 +3512,9 @@ export interface components {
          * TokenCreateRequest
          * @description Request to mint an API token.
          *
-         *     ``scopes`` default to the full set when omitted (compatibility with
-         *     pre-scope clients); ``source_allowlist`` optionally restricts which
-         *     reporting sources the token may ingest for.
+         *     ``scopes`` default to those of a collector, ``ingest:events`` and
+         *     ``ingest:limits``; ``source_allowlist`` optionally restricts which reporting
+         *     sources the token may ingest for.
          */
         TokenCreateRequest: {
             /** Label */
@@ -3528,6 +3605,13 @@ export interface components {
             key: string;
             /** Output Tokens */
             output_tokens: number;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+            /** Subscription Value Usd */
+            subscription_value_usd?: string | null;
             /** Total Tokens */
             total_tokens: number;
         };
@@ -3927,6 +4011,13 @@ export interface components {
             start: string;
             /** Subscription Monthly Usd */
             subscription_monthly_usd: number | null;
+            /** Subscription Value Multiple */
+            subscription_value_multiple?: number | null;
+            /**
+             * Subscription Value Usd
+             * @default 0
+             */
+            subscription_value_usd: string;
             /** Total Cost Usd */
             total_cost_usd: string;
             /** Value Multiple */
@@ -3937,6 +4028,8 @@ export interface components {
          * @description Aggregated session summary.
          */
         tokemetry_server__api__schemas_query__SessionOut: {
+            /** Actual Spend Usd */
+            actual_spend_usd?: string | null;
             /** Cost Usd */
             cost_usd: string | null;
             /** Last At */
@@ -3953,6 +4046,8 @@ export interface components {
             session_id: string;
             /** Started At */
             started_at: string;
+            /** Subscription Value Usd */
+            subscription_value_usd?: string | null;
             /** Total Tokens */
             total_tokens: number;
         };
@@ -3993,6 +4088,8 @@ export interface components {
          * @description A session rollup keyed by scoped identity (FR-TRACE-010/011).
          */
         tokemetry_server__api__v2__schemas__SessionOut: {
+            /** Actual Spend Usd */
+            actual_spend_usd?: string | null;
             /** Attempt Count */
             attempt_count: number;
             /** Cost Usd */
@@ -4007,12 +4104,19 @@ export interface components {
             session_id: string;
             /** Source */
             source: string;
+            /** Subscription Value Usd */
+            subscription_value_usd?: string | null;
             /** Total Tokens */
             total_tokens: number;
             /** Ts First */
             ts_first: string | null;
             /** Ts Last */
             ts_last: string | null;
+            /**
+             * Unpriced Event Count
+             * @default 0
+             */
+            unpriced_event_count: number;
         };
         /**
          * UsageResponse
@@ -4572,6 +4676,7 @@ export interface operations {
             query: {
                 window_kind: string;
                 hours?: number;
+                provider?: string | null;
             };
             header?: never;
             path?: never;
@@ -5743,6 +5848,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    price_updates_endpoint_api_v2_pricing_updates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceUpdatesOut"];
                 };
             };
         };

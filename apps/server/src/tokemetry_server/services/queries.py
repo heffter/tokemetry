@@ -19,6 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_core.projects import DEFAULT_ROOTS, project_group
 
 from tokemetry_server.db import models
+from tokemetry_server.services.billing_mode import SUBSCRIPTION
+from tokemetry_server.services.cost_queries import (
+    CostSums,
+    active_cost_join,
+    cost_sum_columns,
+    read_cost_sums,
+)
 from tokemetry_server.services.session_stats import SessionStats, compute_session_stats
 
 #: Group-by dimensions backed by the daily_rollups table.
@@ -45,6 +52,8 @@ class UsageBucket:
     #: Subscription-equivalent value (FR-COST-012), kept apart from cost_usd
     #: (actual spend) and never added to it (D-007).
     subscription_value_usd: Decimal | None = None
+    #: Part of total_tokens where the rollups are the source, else 0.
+    reasoning_tokens: int = 0
 
 
 def _rollup_totals() -> list[object]:
@@ -59,6 +68,7 @@ def _rollup_totals() -> list[object]:
         func.coalesce(func.sum(rollup.total_tokens), 0),
         func.sum(rollup.cost_usd),
         func.sum(rollup.subscription_value_usd),
+        func.coalesce(func.sum(rollup.reasoning_tokens), 0),
     ]
 
 
@@ -74,6 +84,7 @@ def _bucket_from_row(key: str, row: Sequence[Any]) -> UsageBucket:
         total_tokens=int(row[5] or 0),
         cost_usd=row[6] if row[6] is None else Decimal(str(row[6])),
         subscription_value_usd=(None if len(row) < 8 or row[7] is None else Decimal(str(row[7]))),
+        reasoning_tokens=0 if len(row) < 9 else int(row[8] or 0),
     )
 
 
@@ -204,6 +215,8 @@ class Overview:
     machine_count: int
     first_event: datetime | None
     last_event: datetime | None
+    #: Kept apart from cost_usd, which is API spend (D-007).
+    subscription_value_usd: Decimal | None = None
 
 
 async def overview(session: AsyncSession) -> Overview:
@@ -219,6 +232,7 @@ async def overview(session: AsyncSession) -> Overview:
                 func.coalesce(func.sum(rollup.cache_write_long_tokens), 0),
                 func.coalesce(func.sum(rollup.total_tokens), 0),
                 func.sum(rollup.cost_usd),
+                func.sum(rollup.subscription_value_usd),
             )
         )
     ).one()
@@ -246,6 +260,7 @@ async def overview(session: AsyncSession) -> Overview:
         machine_count=int(machines or 0),
         first_event=_as_utc(span[0]) if span[0] is not None else None,
         last_event=_as_utc(span[1]) if span[1] is not None else None,
+        subscription_value_usd=None if totals[7] is None else Decimal(str(totals[7])),
     )
 
 
@@ -364,7 +379,29 @@ class SessionSummary:
     last_at: datetime
     message_count: int
     total_tokens: int
+    #: The v1 cost of the events; empty for events that came in through v2.
     cost_usd: Decimal | None
+    #: From the computed costs, never added to each other (D-007).
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
+
+
+async def session_costs(
+    session: AsyncSession, session_ids: Sequence[str] | None = None
+) -> dict[str, CostSums]:
+    """API spend and subscription value per session id, for all or the given ones."""
+    event = models.UsageEvent
+    statement = (
+        select(event.session_id, *cost_sum_columns())
+        .join(models.ComputedCost, active_cost_join(event))
+        .where(event.session_id.is_not(None))
+        .group_by(event.session_id)
+    )
+    if session_ids is not None:
+        statement = statement.where(event.session_id.in_(session_ids))
+    return {
+        str(row[0]): read_cost_sums(row[1:4]) for row in (await session.execute(statement)).all()
+    }
 
 
 async def list_sessions(
@@ -402,9 +439,11 @@ async def list_sessions(
         .order_by(func.max(event.ts).desc())
         .limit(limit)
     )
-    result = await session.execute(statement)
+    rows = (await session.execute(statement)).all()
+    costs = await session_costs(session, [str(row[0]) for row in rows]) if rows else {}
     summaries: list[SessionSummary] = []
-    for row in result.all():
+    for row in rows:
+        cost = costs.get(str(row[0]), CostSums())
         summaries.append(
             SessionSummary(
                 session_id=str(row[0]),
@@ -416,6 +455,8 @@ async def list_sessions(
                 message_count=int(row[6]),
                 total_tokens=int(row[7] or 0),
                 cost_usd=row[8] if row[8] is None else Decimal(str(row[8])),
+                actual_spend_usd=cost.actual_spend_usd,
+                subscription_value_usd=cost.subscription_value_usd,
             )
         )
     return summaries
@@ -439,6 +480,9 @@ class SessionEvent:
     cache_write_long_tokens: int
     total_tokens: int
     cost_usd: Decimal | None
+    #: From the computed costs, never added to each other (D-007).
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -460,18 +504,21 @@ async def session_detail(
     No message text is read or returned; only token/cost metadata.
     """
     event = models.UsageEvent
-    rows = list(
-        (
-            await session.execute(
-                select(event).where(event.session_id == session_id).order_by(event.ts)
-            )
-        ).scalars()
-    )
-    if not rows:
+    found = (
+        await session.execute(
+            select(event, models.ComputedCost)
+            .join(models.ComputedCost, active_cost_join(event), isouter=True)
+            .where(event.session_id == session_id)
+            .order_by(event.ts)
+        )
+    ).all()
+    if not found:
         return None
+    rows = [row[0] for row in found]
 
     events: list[SessionEvent] = []
-    for row in rows:
+    for row, cost in found:
+        subscription = cost is not None and cost.billing_mode == SUBSCRIPTION
         total = (
             row.input_tokens
             + row.output_tokens
@@ -490,6 +537,10 @@ async def session_detail(
                 cache_write_long_tokens=row.cache_write_long_tokens,
                 total_tokens=total,
                 cost_usd=row.cost_usd,
+                actual_spend_usd=None if cost is None or subscription else cost.amount,
+                subscription_value_usd=(
+                    cost.subscription_equivalent_amount if subscription else None
+                ),
             )
         )
     stats = compute_session_stats(

@@ -9,6 +9,9 @@
 
 import type { SourceV2 } from '@/api/types-v2';
 
+/** The billing modes the server accepts (services/billing_mode.py). */
+export const BILLING_MODES = ['subscription', 'api_billed'];
+
 /** A clock skew beyond this many seconds is worth flagging. */
 export const CLOCK_SKEW_THRESHOLD_S = 60;
 

@@ -60,3 +60,27 @@ export function costStatusOf(row: CostRowV2): CostStatus {
   }
   return 'priced';
 }
+
+/** The cost fields of an attempt, a logical request, or a session. */
+export interface TraceCost {
+  actual_spend_usd: string | null;
+  subscription_value_usd: string | null;
+  /** Requests and sessions: attempts without a known price. */
+  unpriced_event_count?: number;
+  /** Attempts: ``null`` until the server has worked the cost out. */
+  cost_status?: string | null;
+}
+
+/**
+ * What the two cost figures leave out, in a few words, or '' when nothing: a
+ * missing price must not read as free.
+ */
+export function costNote(cost: TraceCost): string {
+  const unpriced =
+    cost.unpriced_event_count ??
+    (['unpriced', 'error'].includes(cost.cost_status ?? '') ? 1 : 0);
+  if (cost.actual_spend_usd !== null || cost.subscription_value_usd !== null) {
+    return unpriced > 0 ? `${unpriced} unpriced` : '';
+  }
+  return unpriced > 0 ? 'unpriced' : 'not calculated yet';
+}

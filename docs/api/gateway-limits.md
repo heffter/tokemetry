@@ -7,7 +7,7 @@ into limit snapshots and submit them to `POST /api/v2/ingest/limits` (scope
 collector's subscription-window readings.
 
 These are **observations, not authoritative readings**, so they are recorded
-with `provenance = "estimated"` and stay distinct from the collector's
+with `provenance = "local_estimate"` and stay distinct from the collector's
 `official` streams (see [Source identity](#source-identity)).
 
 ## Header mapping

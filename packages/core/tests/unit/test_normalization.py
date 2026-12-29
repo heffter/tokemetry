@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from pydantic import ValidationError
 from tokemetry_core.models import ProviderDescriptor
@@ -13,6 +15,8 @@ from tokemetry_core.normalization import (
     ZAI_DESCRIPTOR,
     normalize_provider,
 )
+from tokemetry_core.pricing.sources.curated import curated_rate_cards
+from tokemetry_core.pricing.sources.litellm import _PROVIDER_IMPORTS
 from tokemetry_core.providers import anthropic as anthropic_provider
 from tokemetry_core.providers.claude_code import ClaudeCodeJsonlSource
 from tokemetry_core.registry import ProviderRegistry, UnknownProviderError
@@ -36,6 +40,10 @@ class TestNormalizeProvider:
             ("z.ai", "zai"),
             ("z-ai", "zai"),
             ("z_ai", "zai"),
+            ("gemini", "google"),
+            ("x_ai", "xai"),
+            ("aws.bedrock", "bedrock"),
+            ("together_ai", "together"),
         ],
     )
     def test_known_aliases_resolve(self, raw: str, canonical: str) -> None:
@@ -47,7 +55,7 @@ class TestNormalizeProvider:
         assert normalize_provider(raw) in {"anthropic", "zai", "openai"}
 
     def test_unknown_passes_through_lowercased(self) -> None:
-        assert normalize_provider("Mistral") == "mistral"
+        assert normalize_provider("Acme") == "acme"
         assert normalize_provider("  Some-New-Provider ") == "some-new-provider"
 
     @pytest.mark.parametrize(
@@ -62,7 +70,20 @@ class TestProviderDescriptor:
     """Descriptor invariants: canonical id, lowercased aliases, frozen."""
 
     def test_seed_ids(self) -> None:
-        assert {d.id for d in SEED_PROVIDER_DESCRIPTORS} == {"anthropic", "openai", "zai"}
+        assert {d.id for d in SEED_PROVIDER_DESCRIPTORS} >= {"anthropic", "openai", "zai"}
+
+    def test_every_provider_of_the_price_list_has_a_proper_name(self) -> None:
+        priced = {rule.provider for rule in _PROVIDER_IMPORTS.values()}
+        priced |= {row.provider for row in curated_rate_cards(date(2026, 1, 1))}
+        names = {d.id: d.display_name for d in SEED_PROVIDER_DESCRIPTORS}
+        assert priced <= set(names)
+        assert names["xai"] == "xAI"
+        assert names["deepseek"] == "DeepSeek"
+        assert not [name for name in names.values() if name.islower()]
+
+    def test_no_alias_belongs_to_two_providers(self) -> None:
+        aliases = [a for d in SEED_PROVIDER_DESCRIPTORS for a in (d.id, *d.aliases)]
+        assert len(aliases) == len(set(aliases))
 
     def test_aliases_are_lowercased(self) -> None:
         descriptor = ProviderDescriptor(id="x", display_name="X", aliases=("Foo", "BAR"))
@@ -155,14 +176,15 @@ class TestRegistryDescriptors:
         # FR-PROVIDER-005: an unregistered provider is not an error.
         registry = ProviderRegistry()
         registry.register_provider(ANTHROPIC_DESCRIPTOR)
-        assert registry.resolve_provider("mistral") is None
+        assert registry.resolve_provider("acme") is None
 
 
 class TestAnthropicRegistrationUnchanged:
     """FR-PROVIDER-009: existing Claude Code registration still works."""
 
     def test_version_constant_is_stable(self) -> None:
-        assert PROVIDER_NORMALIZATION_VERSION == 1
+        # Raised to 2 with the aliases of the price-list providers.
+        assert PROVIDER_NORMALIZATION_VERSION == 2
 
     def test_claude_code_resolves_under_anthropic(self) -> None:
         registry = ProviderRegistry()

@@ -127,7 +127,7 @@ def test_registry_resolves_each_provider_and_falls_back_to_generic() -> None:
     assert isinstance(registry.pricing_v2("openai"), OpenAIPricingStrategyV2)
     assert isinstance(registry.pricing_v2("zai"), ZaiPricingStrategyV2)
     # An unregistered provider resolves to the generic fallback (NFR-MAIN-002).
-    assert isinstance(registry.pricing_v2("mistral"), GenericPricingStrategyV2)
+    assert isinstance(registry.pricing_v2("acme"), GenericPricingStrategyV2)
     assert registry.pricing_v2_providers() == ["anthropic", "generic", "openai", "zai"]
 
 

@@ -142,7 +142,13 @@ export interface AttemptV2 {
   cache_write_short_tokens: number;
   cache_write_long_tokens: number;
   reasoning_tokens: number;
+  /** The old v1 cost, empty for v2 events; show the two figures below. */
   cost_usd: string | null;
+  /** API spend and subscription value: two figures, never added (D-007). */
+  actual_spend_usd: string | null;
+  subscription_value_usd: string | null;
+  /** ``priced``, ``unpriced``, ...; null until the server worked it out. */
+  cost_status: string | null;
 }
 
 /** A keyset-paginated page of attempts (AttemptsResponse). */
@@ -166,6 +172,11 @@ export interface RequestV2 {
   ts_last: string | null;
   total_tokens: number;
   cost_usd: string | null;
+  /** API spend and subscription value: two figures, never added (D-007). */
+  actual_spend_usd: string | null;
+  subscription_value_usd: string | null;
+  /** Attempts without a known price, missing from both. */
+  unpriced_event_count: number;
 }
 
 /** A keyset-paginated page of logical requests (RequestsResponse). */
@@ -193,6 +204,11 @@ export interface SessionV2 {
   ts_last: string | null;
   /** Dominant project (most tokens) for the session; null when unattributed. */
   primary_project: string | null;
+  /** API spend and subscription value: two figures, never added (D-007). */
+  actual_spend_usd: string | null;
+  subscription_value_usd: string | null;
+  /** Attempts without a known price, missing from both. */
+  unpriced_event_count: number;
 }
 
 /** A paginated page of session rollups (SessionsResponse). */
@@ -406,4 +422,12 @@ export interface RollupV2 {
 export interface RollupsResponseV2 {
   rollups: RollupV2[];
   next_cursor: string | null;
+}
+
+/** When the prices were last checked and changed by themselves. */
+export interface PriceUpdatesV2 {
+  enabled: boolean;
+  interval_hours: number;
+  checked_at: string | null;
+  changed_at: string | null;
 }

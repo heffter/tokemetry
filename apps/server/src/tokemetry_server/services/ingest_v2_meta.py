@@ -26,10 +26,12 @@ from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tokemetry_core.models import Provenance
 from tokemetry_core.usage_v2 import AggregateImportV2, LimitSnapshotV2
 
 from tokemetry_server.db import models
 from tokemetry_server.db.upsert import daily_rollups_upsert
+from tokemetry_server.services.billing_mode import has_plan, settle_plan_usage
 from tokemetry_server.services.sources import SourceRegistryService
 
 
@@ -82,7 +84,18 @@ class MetaIngestV2Service:
             ):
                 continue
             rows.append(self._limit_row(snapshot, resolved))
+        plans = {
+            (snapshot.provider, snapshot.machine)
+            for snapshot in snapshots
+            if snapshot.machine is not None
+            and str(snapshot.provenance) == str(Provenance.OFFICIAL)
+        }
+        new_plans = [plan for plan in plans if not await has_plan(self._session, *plan)]
         self._session.add_all(rows)
+        await self._session.flush()
+        for provider, machine in new_plans:
+            if await has_plan(self._session, provider, machine):
+                await settle_plan_usage(self._session, provider, machine)
         batch_id = self._record_batch(
             len(rows), token_label=token_label, request_id=request_id, source_id=source_id
         )

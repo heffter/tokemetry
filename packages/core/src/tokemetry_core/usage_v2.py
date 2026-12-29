@@ -47,6 +47,12 @@ _CACHE_READ_DESCRIPTION = (
 )
 
 
+#: Most tokens that one call, and one day of one model, can have. No real usage
+#: comes near; a broken counter does, and its sum would not fit into a database.
+MAX_EVENT_TOKENS = 10**12
+MAX_DAY_TOKENS = 10**15
+
+
 class EventKind(enum.StrEnum):
     """What a v2 event record represents (FR-EVENT-003).
 
@@ -156,12 +162,16 @@ class UsageEventV2(_FrozenModel):
     agent_id: str | None = None
     environment: str | None = None
 
-    input_tokens: int = Field(ge=0, default=0, description=_INPUT_TOKENS_DESCRIPTION)
-    output_tokens: int = Field(ge=0, default=0)
-    cache_read_tokens: int = Field(ge=0, default=0, description=_CACHE_READ_DESCRIPTION)
-    cache_write_short_tokens: int = Field(ge=0, default=0)
-    cache_write_long_tokens: int = Field(ge=0, default=0)
-    reasoning_tokens: int = Field(ge=0, default=0)
+    input_tokens: int = Field(
+        ge=0, le=MAX_EVENT_TOKENS, default=0, description=_INPUT_TOKENS_DESCRIPTION
+    )
+    output_tokens: int = Field(ge=0, le=MAX_EVENT_TOKENS, default=0)
+    cache_read_tokens: int = Field(
+        ge=0, le=MAX_EVENT_TOKENS, default=0, description=_CACHE_READ_DESCRIPTION
+    )
+    cache_write_short_tokens: int = Field(ge=0, le=MAX_EVENT_TOKENS, default=0)
+    cache_write_long_tokens: int = Field(ge=0, le=MAX_EVENT_TOKENS, default=0)
+    reasoning_tokens: int = Field(ge=0, le=MAX_EVENT_TOKENS, default=0)
 
     success: bool = False
     outcome: str | None = None
@@ -297,13 +307,13 @@ class AggregateImportV2(_FrozenModel):
     day: date
     native_model: str = Field(min_length=1)
     machine: str | None = None
-    input_tokens: int = Field(ge=0, default=0)
-    output_tokens: int = Field(ge=0, default=0)
-    cache_read_tokens: int = Field(ge=0, default=0)
-    cache_write_short_tokens: int = Field(ge=0, default=0)
-    cache_write_long_tokens: int = Field(ge=0, default=0)
-    reasoning_tokens: int = Field(ge=0, default=0)
-    total_tokens: int = Field(ge=0, default=0, validate_default=True)
+    input_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    output_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    cache_read_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    cache_write_short_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    cache_write_long_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    reasoning_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    total_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0, validate_default=True)
     message_count: int = Field(ge=0, default=0)
     provenance: Provenance = Provenance.IMPORTED
 

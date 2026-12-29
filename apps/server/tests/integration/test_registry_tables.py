@@ -46,12 +46,12 @@ def test_provider_defaults_applied(migrated_engine: sa.Engine) -> None:
     """Column defaults fill in the optional registry metadata."""
     with Session(migrated_engine) as session:
         session.add(
-            Provider(id="mistral", display_name="Mistral", created_at=_TS, updated_at=_TS)
+            Provider(id="acme", display_name="Acme", created_at=_TS, updated_at=_TS)
         )
         session.commit()
 
     with Session(migrated_engine) as session:
-        row = session.get(Provider, "mistral")
+        row = session.get(Provider, "acme")
         assert row is not None
         assert row.aliases == []
         assert row.pricing_strategy == ""

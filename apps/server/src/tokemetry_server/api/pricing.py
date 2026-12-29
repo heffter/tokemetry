@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_core.models import PriceRow
@@ -29,6 +29,7 @@ from tokemetry_server.providers import build_registry
 from tokemetry_server.scopes import ADMIN_PRICING
 from tokemetry_server.services.cost import CostEngine
 from tokemetry_server.services.litellm_sync import (
+    PriceListError,
     fetch_litellm_prices,
     import_rate_cards_from_data,
     sync_anthropic_pricing,
@@ -97,7 +98,10 @@ async def sync_litellm(
     v2 import (dry run plus immediate auto-apply, labeled ``v1_sync`` in the
     audit log), so the legacy endpoint keeps both pricing stacks current.
     """
-    data = await fetch_litellm_prices(request.app.state.http_client)
+    try:
+        data = await fetch_litellm_prices(request.app.state.http_client)
+    except PriceListError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     synced = await sync_anthropic_pricing(
         session, request.app.state.dialect_name, data, _SYNC_EFFECTIVE_DATE
     )

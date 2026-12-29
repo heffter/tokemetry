@@ -2,10 +2,8 @@
 // Provider-neutral limit snapshots (FR-UI-010/012), backed by /api/v2/limits.
 // Sections render per provider for every provider with limit data; the latest
 // snapshot per window is shown with its utilization, official-vs-estimated
-// provenance, and reset. Window labels resolve through windowLabel, which falls
-// back to the Anthropic seed until the provider window registry (Task 69)
-// supplies labels -- so Anthropic's 5-hour and weekly windows read as today
-// (FR-UI-014) and other providers' windows appear by their raw kind meanwhile.
+// provenance, and reset. Window labels come from the provider window registry
+// (FR-LIMIT-012); a window that it does not know shows its raw kind.
 import { computed, onMounted, ref } from 'vue';
 import AsyncState from '@/components/AsyncState.vue';
 import { useClient } from '@/composables/useApi';
@@ -36,9 +34,6 @@ const providerName = computed(() => {
   const map = new Map(providers.value.map((p) => [p.id, p.display_name]));
   return (id: string): string => map.get(id) ?? id;
 });
-// Window labels resolved from the provider registry (FR-LIMIT-012), falling
-// back to the Anthropic seed inside windowLabel for kinds the registry omits.
-const windowLabels = computed(() => windowLabelsFrom(providers.value));
 
 // The latest snapshot per (provider, window_kind), grouped by provider.
 const byProvider = computed(() => {
@@ -114,7 +109,10 @@ onMounted(() => {
         <div v-for="w in group.windows" :key="w.window_kind" class="window">
           <div class="wtop">
             <span class="wlabel">{{
-              windowLabel(w.window_kind, windowLabels)
+              windowLabel(
+                w.window_kind,
+                windowLabelsFrom(providers, group.provider)
+              )
             }}</span>
             <span
               class="pct tabular"

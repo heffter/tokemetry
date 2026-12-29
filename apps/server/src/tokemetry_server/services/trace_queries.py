@@ -6,6 +6,11 @@ ordered-attempt drilldown for the fallback-chain UI (FR-TRACE-006/007/012), and
 session rollups keyed by the scoped identity ``(provider, source, session_id)``
 (FR-TRACE-010/011). Token and cost totals are computed from attempt events only,
 never from logical-request summaries.
+
+Costs come from the active ``computed_costs`` row of each attempt and always as
+two figures, API spend and subscription value, which are never added together
+(D-007). ``cost_usd`` is the old v1 column of the event; it is empty for events
+that came in through v2 and stays only for clients that already read it.
 """
 
 from __future__ import annotations
@@ -14,15 +19,23 @@ import base64
 import binascii
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tokemetry_server.db import models
+from tokemetry_server.services.billing_mode import SUBSCRIPTION
+from tokemetry_server.services.cost_queries import (
+    CostSums,
+    active_cost_join,
+    as_money,
+    cost_sum_columns,
+    read_cost_sums,
+)
 from tokemetry_server.services.query_framework import (
     Page,
     QueryFilters,
@@ -35,6 +48,14 @@ from tokemetry_server.services.query_framework import (
 from tokemetry_server.services.source_merge import contributing_sources
 
 _ATTEMPT = (models.UsageEventV2.event_kind == "attempt", models.UsageEventV2.finality == "final")
+
+#: The same condition, written so that no index applies to it. Without table
+#: statistics SQLite picks the (event_kind, finality, ...) index, which matches
+#: nearly every event, over the index of the ids that were asked for.
+_ATTEMPT_BY_ID = (
+    func.coalesce(models.UsageEventV2.event_kind, "") == "attempt",
+    func.coalesce(models.UsageEventV2.finality, "") == "final",
+)
 
 
 @dataclass(frozen=True)
@@ -68,6 +89,12 @@ class AttemptRow:
     #: when a gateway and the transcript collector reports were merged into the
     #: row. ``source`` is the one whose token numbers the row carries.
     sources: tuple[str, ...] = ()
+    #: Money out for this attempt; ``None`` when it is not billed per token.
+    actual_spend_usd: Decimal | None = None
+    #: What the attempt would have cost at API rates on a subscription.
+    subscription_value_usd: Decimal | None = None
+    #: ``priced``, ``unpriced``, ...; ``None`` until the cost worker has run.
+    cost_status: str | None = None
 
 
 @dataclass(frozen=True)
@@ -87,6 +114,10 @@ class RequestRow:
     ts_last: datetime | None
     total_tokens: int
     cost_usd: Decimal | None
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
+    #: Attempts without a known price, missing from both sums.
+    unpriced_event_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -113,6 +144,10 @@ class SessionRow:
     #: The project that contributed the most tokens to this session (a session
     #: may span several projects); ``None`` when unattributed.
     primary_project: str | None
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
+    #: Attempts without a known price, missing from both sums.
+    unpriced_event_count: int = 0
 
 
 def scoped_session_id(provider: str, source: str, session_id: str) -> str:
@@ -195,7 +230,8 @@ async def list_attempts(
 async def _attempt_rows(session: AsyncSession, raw: Sequence[Any]) -> list[AttemptRow]:
     """Build attempt rows from ``(event, source_name)`` results, with provenance.
 
-    One extra query per page resolves every contributing source id to its name.
+    Two extra queries per page resolve every contributing source id to its name
+    and load the costs.
     """
     events: list[models.UsageEventV2] = [r[0] for r in raw]
     ids = {
@@ -209,10 +245,12 @@ async def _attempt_rows(session: AsyncSession, raw: Sequence[Any]) -> list[Attem
             select(models.Source.id, models.Source.name).where(models.Source.id.in_(ids))
         )
         names = {int(source_id): str(name) for source_id, name in result.all()}
+    costs = await _active_costs(session, events)
     return [
         _attempt_row(
             r[0],
             r[1],
+            costs.get((r[0].provider, r[0].event_id)),
             tuple(
                 sorted(
                     {
@@ -227,9 +265,30 @@ async def _attempt_rows(session: AsyncSession, raw: Sequence[Any]) -> list[Attem
     ]
 
 
+async def _active_costs(
+    session: AsyncSession, events: Sequence[models.UsageEventV2]
+) -> dict[tuple[str, str], models.ComputedCost]:
+    """The active cost row of each event, in one query."""
+    if not events:
+        return {}
+    cost = models.ComputedCost
+    # The provider condition lets the (provider, event_id) index do the work.
+    statement = select(cost).where(
+        cost.provider.in_({event.provider for event in events}),
+        cost.event_id.in_([event.event_id for event in events]),
+        cost.active.is_(True),
+    )
+    rows = (await session.execute(statement)).scalars()
+    return {(row.provider, row.event_id): row for row in rows}
+
+
 def _attempt_row(
-    event: models.UsageEventV2, source: str, sources: tuple[str, ...]
+    event: models.UsageEventV2,
+    source: str,
+    cost: models.ComputedCost | None,
+    sources: tuple[str, ...],
 ) -> AttemptRow:
+    subscription = cost is not None and cost.billing_mode == SUBSCRIPTION
     return AttemptRow(
         event_id=event.event_id, provider=event.provider, native_model=event.native_model,
         requested_model=event.requested_model, routed_model=event.routed_model,
@@ -244,28 +303,49 @@ def _attempt_row(
         trace_id=event.trace_id, span_id=event.span_id,
         parent_span_id=event.parent_span_id, agent_id=event.agent_id,
         sources=sources,
+        actual_spend_usd=None if cost is None or subscription else cost.amount,
+        subscription_value_usd=(
+            cost.subscription_equivalent_amount if cost is not None and subscription else None
+        ),
+        cost_status=None if cost is None else cost.cost_status,
     )
 
 
-async def _attempt_totals(
-    session: AsyncSession, provider: str, logical_request_id: str
-) -> tuple[int, Decimal | None]:
-    """Sum tokens and transitional cost over a logical request's attempts."""
+def _token_total() -> Any:
+    """All six token counters of an attempt."""
     event = models.UsageEventV2
-    total = (
+    return (
         event.input_tokens + event.output_tokens + event.cache_read_tokens
         + event.cache_write_short_tokens + event.cache_write_long_tokens
         + event.reasoning_tokens
     )
-    row = (
-        await session.execute(
-            select(func.coalesce(func.sum(total), 0), func.sum(event.cost_usd)).where(
-                *_ATTEMPT, event.provider == provider,
-                event.logical_request_id == logical_request_id,
-            )
+
+
+async def _request_rows(
+    session: AsyncSession, requests: Sequence[models.LogicalRequest]
+) -> list[RequestRow]:
+    """Build request rows, summing the attempts of all of them in one query."""
+    if not requests:
+        return []
+    event = models.UsageEventV2
+    statement = (
+        select(
+            event.provider, event.logical_request_id,
+            func.coalesce(func.sum(_token_total()), 0), func.sum(event.cost_usd),
+            *cost_sum_columns(),
         )
-    ).one()
-    return int(row[0] or 0), None if row[1] is None else Decimal(str(row[1]))
+        .join(models.ComputedCost, active_cost_join(models.UsageEventV2), isouter=True)
+        .where(
+            *_ATTEMPT_BY_ID,
+            event.logical_request_id.in_([r.logical_request_id for r in requests]),
+        )
+        .group_by(event.provider, event.logical_request_id)
+    )
+    totals = {(str(r[0]), str(r[1])): r for r in (await session.execute(statement)).all()}
+    return [
+        _request_row(request, totals.get((request.provider, request.logical_request_id)))
+        for request in requests
+    ]
 
 
 async def list_requests(
@@ -296,21 +376,26 @@ async def list_requests(
         limit + 1
     )
     requests = (await session.execute(statement)).scalars().all()
-    rows = [await _request_row(session, request) for request in requests]
+    rows = await _request_rows(session, requests)
     return build_page(
         rows, limit, lambda r: encode_cursor(r.ts_last, r.logical_request_id)
     )
 
 
-async def _request_row(session: AsyncSession, request: models.LogicalRequest) -> RequestRow:
-    tokens, cost = await _attempt_totals(session, request.provider, request.logical_request_id)
+def _request_row(request: models.LogicalRequest, totals: Any | None) -> RequestRow:
+    costs = CostSums() if totals is None else read_cost_sums(totals[4:7])
     return RequestRow(
         provider=request.provider, logical_request_id=request.logical_request_id,
         requested_model=request.requested_model, session_id=request.session_id,
         routing_policy=request.routing_policy, routing_reason=request.routing_reason,
         attempt_count=request.attempt_count, fallback_count=request.fallback_count,
         winning_attempt_id=request.winning_attempt_id, ts_first=request.ts_first,
-        ts_last=request.ts_last, total_tokens=tokens, cost_usd=cost,
+        ts_last=request.ts_last,
+        total_tokens=0 if totals is None else int(totals[2] or 0),
+        cost_usd=None if totals is None else as_money(totals[3]),
+        actual_spend_usd=costs.actual_spend_usd,
+        subscription_value_usd=costs.subscription_value_usd,
+        unpriced_event_count=costs.unpriced_event_count,
     )
 
 
@@ -335,7 +420,8 @@ async def request_detail(
         .order_by(event.sequence.asc(), event.ts_started.asc())
     )
     attempts = await _attempt_rows(session, (await session.execute(statement)).all())
-    return RequestDetail(request=await _request_row(session, request), attempts=attempts)
+    (row,) = await _request_rows(session, [request])
+    return RequestDetail(request=row, attempts=attempts)
 
 
 async def list_sessions(
@@ -351,11 +437,7 @@ async def list_sessions(
     src = models.Source
     source_name = func.coalesce(src.name, "").label("source")
     session_key = func.coalesce(event.session_id, "").label("session")
-    total = (
-        event.input_tokens + event.output_tokens + event.cache_read_tokens
-        + event.cache_write_short_tokens + event.cache_write_long_tokens
-        + event.reasoning_tokens
-    )
+    total = _token_total()
     statement = (
         select(
             event.provider, source_name, session_key,
@@ -376,66 +458,78 @@ async def list_sessions(
         .limit(limit + 1)
     )
     raw = (await session.execute(statement)).all()
-    primary = await _primary_projects(
-        session, start, end, filters, [str(r[2]) for r in raw if str(r[2])], total
-    )
+    in_range = _apply_attempt_filters(
+        select().where(*_ATTEMPT, event.ts_started >= start, event.ts_started <= end),
+        filters,
+    ).whereclause
+    details = await _session_details(session, in_range, [str(r[2]) for r in raw])
     rows = [
         SessionRow(
             scoped_id=scoped_session_id(str(r[0]), str(r[1]), str(r[2])),
             provider=str(r[0]), source=str(r[1]), session_id=str(r[2]),
             attempt_count=int(r[3] or 0), total_tokens=int(r[4] or 0),
-            cost_usd=None if r[5] is None else Decimal(str(r[5])),
+            cost_usd=as_money(r[5]),
             ts_first=r[6], ts_last=r[7],
-            primary_project=primary.get((str(r[0]), str(r[1]), str(r[2]))),
+            primary_project=detail.primary_project,
+            actual_spend_usd=detail.costs.actual_spend_usd,
+            subscription_value_usd=detail.costs.subscription_value_usd,
+            unpriced_event_count=detail.costs.unpriced_event_count,
         )
         for r in raw
+        for detail in [details.get((str(r[0]), str(r[1]), str(r[2])), _SessionDetail())]
     ]
     return build_page(rows, limit, lambda r: encode_cursor("", offset + limit))
 
 
-async def _primary_projects(
-    session: AsyncSession,
-    start: datetime,
-    end: datetime,
-    filters: QueryFilters,
-    session_ids: list[str],
-    total: Any,
-) -> dict[tuple[str, str, str], str | None]:
-    """Map each session on the page to its dominant project (most tokens).
+@dataclass(frozen=True)
+class _SessionDetail:
+    """What a session row needs beyond its token totals."""
 
-    Scoped to the page's ``session_ids`` so it costs one small aggregate per
-    page. A session with no attributed project maps to ``None``.
+    primary_project: str | None = None
+    costs: CostSums = field(default_factory=CostSums)
+
+
+async def _session_details(
+    session: AsyncSession, condition: Any, session_ids: Sequence[str]
+) -> dict[tuple[str, str, str], _SessionDetail]:
+    """Costs and dominant project (most tokens) of the given sessions.
+
+    One aggregate for the whole page, limited to its ``session_ids`` so that only
+    their attempts are joined to the costs. ``condition`` is the filter the page
+    itself used. A session with no attributed project maps to ``None``, and so
+    does the group of attempts without a session id.
     """
     if not session_ids:
         return {}
     event = models.UsageEventV2
     src = models.Source
-    source_name = func.coalesce(src.name, "").label("source")
-    session_key = func.coalesce(event.session_id, "").label("session")
+    source_name = func.coalesce(src.name, "")
+    session_key = func.coalesce(event.session_id, "")
+    named: Any = event.session_id.in_([key for key in session_ids if key])
+    if "" in session_ids:
+        named = or_(named, event.session_id.is_(None), event.session_id == "")
     statement = (
         select(
-            event.provider, source_name, session_key,
-            event.project, func.coalesce(func.sum(total), 0),
+            event.provider, source_name, session_key, event.project,
+            func.coalesce(func.sum(_token_total()), 0), *cost_sum_columns(),
         )
         .join(src, src.id == event.source_id, isouter=True)
-        .where(
-            *_ATTEMPT, event.ts_started >= start, event.ts_started <= end,
-            event.session_id.in_(session_ids),
-        )
-    )
-    statement = _apply_attempt_filters(statement, filters)
-    statement = statement.group_by(
-        event.provider, source_name, session_key, event.project
+        .join(models.ComputedCost, active_cost_join(models.UsageEventV2), isouter=True)
+        .where(condition, named)
+        .group_by(event.provider, source_name, session_key, event.project)
     )
     best: dict[tuple[str, str, str], int] = {}
-    top: dict[tuple[str, str, str], str | None] = {}
+    details: dict[tuple[str, str, str], _SessionDetail] = {}
     for row in (await session.execute(statement)).all():
         key = (str(row[0]), str(row[1]), str(row[2]))
         tokens = int(row[4] or 0)
+        known = details.get(key, _SessionDetail())
+        project = known.primary_project
         if key not in best or tokens > best[key]:
             best[key] = tokens
-            top[key] = row[3] or None
-    return top
+            project = (row[3] or None) if key[2] else None
+        details[key] = _SessionDetail(project, known.costs.plus(read_cost_sums(row[5:8])))
+    return details
 
 
 def _cursor_offset(cursor: str | None) -> int:
@@ -452,11 +546,7 @@ async def session_detail(
     """One session rollup by its scoped identity, or None if it has no attempts."""
     event = models.UsageEventV2
     src = models.Source
-    total = (
-        event.input_tokens + event.output_tokens + event.cache_read_tokens
-        + event.cache_write_short_tokens + event.cache_write_long_tokens
-        + event.reasoning_tokens
-    )
+    total = _token_total()
     row = (
         await session.execute(
             select(
@@ -473,25 +563,19 @@ async def session_detail(
     ).one()
     if not row[0]:
         return None
-    proj = (
-        await session.execute(
-            select(event.project, func.coalesce(func.sum(total), 0))
-            .join(src, src.id == event.source_id, isouter=True)
-            .where(
-                *_ATTEMPT, event.provider == provider,
-                func.coalesce(event.session_id, "") == session_id,
-                func.coalesce(src.name, "") == source,
-            )
-            .group_by(event.project)
-            .order_by(func.coalesce(func.sum(total), 0).desc())
-            .limit(1)
-        )
-    ).first()
+    condition = and_(
+        *_ATTEMPT_BY_ID, event.provider == provider, func.coalesce(src.name, "") == source
+    )
+    details = await _session_details(session, condition, [session_id])
+    detail = details.get((provider, source, session_id), _SessionDetail())
     return SessionRow(
         scoped_id=scoped_session_id(provider, source, session_id),
         provider=provider, source=source, session_id=session_id,
         attempt_count=int(row[0]), total_tokens=int(row[1] or 0),
-        cost_usd=None if row[2] is None else Decimal(str(row[2])),
+        cost_usd=as_money(row[2]),
         ts_first=row[3], ts_last=row[4],
-        primary_project=(proj[0] or None) if proj else None,
+        primary_project=detail.primary_project,
+        actual_spend_usd=detail.costs.actual_spend_usd,
+        subscription_value_usd=detail.costs.subscription_value_usd,
+        unpriced_event_count=detail.costs.unpriced_event_count,
     )

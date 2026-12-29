@@ -1,118 +1,141 @@
-# Deploying a collector
+# Collector
 
-Run one collector per machine that uses Claude Code. It tails the local
-transcripts and polls the limit endpoint, uploading to the server over
-the LAN or WireGuard.
+The collector is a small background program that reads usage from local files on
+your computer and sends it to your Tokemetry server. Install it on every computer
+whose usage you want to see.
 
-## Quick install (one command)
+Built in today:
 
-From a clone of the repository, a single command installs uv and the collector,
-writes the config, and registers the platform service. Run it as the user who
-runs Claude Code (the collector reads that user's `.claude`).
+- **Usage**: Claude Code, from its local transcripts.
+- **Limits** (how full your subscription windows are): Anthropic, on by default;
+  OpenAI Codex and the Z.ai coding plan, off by default.
 
-Linux / macOS:
+It reads the logs of no other tool. For everything else (a gateway,
+OpenTelemetry, your own scripts, your own source for the collector) see
+[Connect your tools](../sources.md).
+
+## Before you start
+
+- A running [server](docker.md), and its address as this computer reaches it.
+- A token for this computer: in the dashboard under **Settings > API tokens**,
+  kind **Collector**. Do not use the administrator token: whoever steals the
+  computer would have the key to everything.
+- A clone of the repository:
+
+  ```bash
+  git clone https://github.com/heffter/tokemetry.git
+  cd tokemetry
+  ```
+
+## Install
+
+Run it as the user who runs your AI tools, because the collector reads that
+user's files. No administrator rights are needed.
+
+Linux and macOS:
 
 ```bash
 deploy/collector/install.sh \
-  --server-url http://10.10.0.1:8787 \
+  --server-url http://192.168.1.20:8787 \
   --machine-name my-laptop
 ```
 
 Windows (PowerShell):
 
 ```powershell
-deploy\collector\install.ps1 `
-  -ServerUrl http://10.10.0.1:8787 `
+powershell -ExecutionPolicy Bypass -File deploy\collector\install.ps1 `
+  -ServerUrl http://192.168.1.20:8787 `
   -MachineName my-desktop
 ```
 
-The installer asks for the token (or takes it from `TOKEMETRY_TOKEN`), asks the
-server whether it accepts it, and stops with the reason if not. Re-running
-upgrades an existing install and changes only the settings you pass, which is
-also how you point a collector at another server. `--uninstall` / `-Uninstall`
-removes it and keeps the config and the queue.
+The installer asks for the token (or takes it from `TOKEMETRY_TOKEN`), installs
+[uv](https://docs.astral.sh/uv/) if it is missing, writes the config, asks the
+server whether it accepts the token, and starts the collector now and at every
+login. If the server does not accept it, the installer stops and says why.
 
-The per-platform guides — [Windows](collector-windows.md),
-[Linux](collector-linux.md), [macOS](collector-macos.md) — lead with the same
-installer and add platform-specific troubleshooting. The rest of this page is
-the manual, step-by-step path if you would rather do it by hand.
+| Linux, macOS | Windows | What it does |
+|---|---|---|
+| (run it again) | (run it again) | Upgrades the collector. Changes only the settings you pass, for example another server address. |
+| `--new-token` | `-NewToken` | Asks for a new token. |
+| `--no-service` | `-NoService` | Installs and configures only. You start it yourself. |
+| `--skip-check` | `-SkipCheck` | Goes on when the server cannot be reached now. Usage waits in a queue. |
+| `--uninstall` | `-Uninstall` | Removes the collector. Keeps the config and the queue. |
 
-## Install without a service
+`install.sh --help` and `Get-Help .\deploy\collector\install.ps1 -Detailed` show
+all options.
 
-`--no-service` (`-NoService` on Windows) installs and configures the collector
-and leaves starting it to you:
-
-```bash
-deploy/collector/install.sh --server-url http://10.10.0.1:8787 --no-service
-```
-
-The program is then `~/.local/share/tokemetry/collector/bin/tokemetry-collector`
-(Windows: `%LOCALAPPDATA%\tokemetry\collector\Scripts\tokemetry-collector.exe`)
-and its config `~/.config/tokemetry/collector.toml`. The commands below call the
-program by its name; use the full path or put it on your PATH.
+Service, logs and problems of each system: [Windows](collector-windows.md),
+[Linux](collector-linux.md), [macOS](collector-macos.md).
 
 Please do not install the package with `pip`, `pipx` or `uv tool`. They do not
 use this repository's lock file, so they fetch library versions that nobody has
-checked, and `pip` and `pipx` would look for our core package on PyPI, where it
-is not ours.
+checked, and `pip` and `pipx` would look for our core package on PyPI, where we
+do not publish it.
 
-Ask the server whether it is reachable and accepts the token (uploads nothing):
+## Settings
 
-```bash
-tokemetry-collector --config ~/.config/tokemetry/collector.toml --check
-```
+| | Linux, macOS | Windows |
+|---|---|---|
+| Config | `~/.config/tokemetry/collector.toml` | `%USERPROFILE%\.config\tokemetry\collector.toml` |
+| Program | `~/.local/share/tokemetry/collector/bin/tokemetry-collector` | `%LOCALAPPDATA%\tokemetry\collector\Scripts\tokemetry-collector.exe` |
 
-Import history once (from Claude Code's stats cache), then run normally:
+The most important settings:
 
-```bash
-tokemetry-collector --config ~/.config/tokemetry/collector.toml --bootstrap --once
-```
+- `server_url`: the address of your server.
+- `api_token`: the token of this computer. Keep the file private and never commit
+  it.
+- `machine_name`: the name of this computer in the dashboard.
+- `[sources.claude_code]`: usage of Claude Code. Set `enabled = false` if you do
+  not use it.
+- `[limits.anthropic_oauth]`, `[limits.openai_codex]`,
+  `[limits.zai_coding_plan]`: `enabled = true` or `false` for each limit.
 
-## Run as a service
+[`collector.example.toml`](../../deploy/collector.example.toml) explains all of
+them. Restart the collector after a change.
 
-### Linux (systemd user service)
+## Commands
 
-```bash
-mkdir -p ~/.config/systemd/user
-cp deploy/collector/systemd/tokemetry-collector.service ~/.config/systemd/user/
-# Edit the ExecStart path if your install location differs.
-systemctl --user daemon-reload
-systemctl --user enable --now tokemetry-collector
-loginctl enable-linger "$USER"   # keep it running when logged out
-```
-
-### macOS (launchd agent)
+These are for Linux and macOS. On Windows use the paths from the table above.
 
 ```bash
-cp deploy/collector/launchd/com.tokemetry.collector.plist ~/Library/LaunchAgents/
-# Edit the CHANGE_ME paths for your user.
-launchctl load ~/Library/LaunchAgents/com.tokemetry.collector.plist
+export PATH="$HOME/.local/share/tokemetry/collector/bin:$PATH"
+CONFIG=~/.config/tokemetry/collector.toml
+
+tokemetry-collector --config $CONFIG --check             # does the server accept me? uploads nothing
+tokemetry-collector --config $CONFIG --dry-run           # what would be read? changes nothing
+tokemetry-collector --config $CONFIG --once              # one round, then exit
+tokemetry-collector --config $CONFIG --bootstrap --once  # also import old daily totals, once
 ```
 
-### Windows (Scheduled Task)
+`--bootstrap` reads the statistics file of Claude Code, which can go back further
+than its transcripts.
 
-`install.ps1` needs no Scheduled Task and no administrator rights. If you prefer
-a task, run this in an elevated PowerShell as the user who runs Claude Code:
+## No data in the dashboard?
 
-```powershell
-deploy\collector\windows\Register-Collector.ps1 `
-  -CollectorPath "$env:LOCALAPPDATA\tokemetry\collector\Scripts\tokemetry-collector.exe" `
-  -ConfigPath   "$env:USERPROFILE\.config\tokemetry\collector.toml"
-Start-ScheduledTask -TaskName tokemetry-collector
-```
+1. Run `--check`. It tells you whether the address and the token are right.
+   The installer takes a token from the environment variable `TOKEMETRY_TOKEN`
+   without asking, if there is one.
+2. Run `--dry-run`. If it finds 0 files, the collector runs as another user than
+   your AI tool, or the tool is not one of the built-in sources.
+3. Look into the log; the page of your system says where it is.
 
-## Notes
+Usage is there but without a cost: nobody has published a price for that model
+yet, see [How prices are found](../sources.md#how-prices-are-found). It counts as
+money spent although you have a flat subscription: see
+[Subscription or pay per use](../sources.md#subscription-or-pay-per-use).
 
+## Good to know
+
+- **Nothing is lost or counted twice.** Usage waits in a local queue until the
+  server confirms it, and the server recognizes what it already has.
+- **What is uploaded:** token counts, model, time, session id, project path, git
+  branch, client version, machine name and limits (for Codex with the account
+  id). No prompts and no answers.
+- **Your provider sign-ins stay on the computer.** Of the limits, the server gets
+  how full each window is and when it resets.
 - A relative `state_db_path` is taken from the directory of the config file.
   Earlier versions took it from the working directory of the service. After an
   upgrade such a collector starts a new state file and reads the transcripts
   again, which the server deduplicates.
 
-- The collector is offline- and crash-safe: usage is queued locally in SQLite
-  and uploaded when the server is reachable; the server deduplicates, so
-  re-runs never double-count.
-- Uploaded are token counts, model, time, session id, project path, git branch,
-  client version, machine name and limits (for Codex with the account id); no
-  prompts and no answers.
-- The Anthropic OAuth token never leaves the machine; of the limits only utilization
-  percentages are uploaded (see [collector overview](../collector/overview.md)).
+How it works inside: [collector internals](../collector/overview.md).

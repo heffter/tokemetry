@@ -1,9 +1,51 @@
 # tokemetry ingest clients
 
-Generated clients for the tokemetry v2 ingest API, for proxy exporters and
-importers (Task 65). Both clients are thin, hand-written wrappers over
-machine-generated wire models; the wrappers add auth, batching, and a resilient
-submit policy (D-012), while the wire models stay in lockstep with the server.
+Python and TypeScript clients that send usage to Tokemetry, from any app and for
+any provider. For a few records you do not need them: one HTTP request does it,
+see [Connect your tools](../../docs/sources.md#4-http-api). The clients help when
+you send many: they split them into batches and try again when the server is busy.
+
+They are not published on PyPI or npm. Use them from a clone of this repository.
+
+## Python example
+
+Install the client into your own environment (Python 3.12 or later):
+
+```sh
+uv pip install ./packages/clients/python
+```
+
+```python
+import os
+from datetime import datetime, timezone
+
+from tokemetry_client import IngestClient, UsageEventV2
+
+event = UsageEventV2.model_validate(
+    {
+        "schema_version": 2,
+        "event_id": "my-request-1",  # unique per provider
+        "event_kind": "attempt",
+        "finality": "final",
+        "sequence": 0,
+        "provider": "google",
+        "native_model": "gemini-2.5-flash",
+        "ts_started": datetime.now(timezone.utc),
+        "input_tokens": 1200,
+        "output_tokens": 300,
+        "success": True,
+        "source": {"type": "sdk", "name": "my-app", "version": "1.0"},
+    }
+)
+
+with IngestClient(os.environ["TOKEMETRY_URL"], os.environ["TOKEMETRY_TOKEN"]) as client:
+    print(client.ingest([event]))
+```
+
+The rest of this page is for people who work on the clients. Both are thin,
+hand-written wrappers over machine-generated wire models; the wrappers add auth,
+batching, and a resilient submit policy (D-012), while the wire models stay in
+lockstep with the server.
 
 ## Layout
 

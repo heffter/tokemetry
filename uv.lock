@@ -1060,7 +1060,7 @@ wheels = [
 
 [[package]]
 name = "tokemetry"
-version = "0.1.0"
+version = "0.2.0"
 source = { virtual = "." }
 dependencies = [
     { name = "tokemetry-client" },
@@ -1105,7 +1105,7 @@ dev = [
 
 [[package]]
 name = "tokemetry-client"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/clients/python" }
 dependencies = [
     { name = "httpx" },
@@ -1120,7 +1120,7 @@ requires-dist = [
 
 [[package]]
 name = "tokemetry-collector"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "apps/collector" }
 dependencies = [
     { name = "httpx" },
@@ -1141,7 +1141,7 @@ requires-dist = [
 
 [[package]]
 name = "tokemetry-core"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "pydantic" },
@@ -1152,7 +1152,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.10" }]
 
 [[package]]
 name = "tokemetry-server"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "apps/server" }
 dependencies = [
     { name = "aiosqlite" },

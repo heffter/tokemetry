@@ -8,6 +8,7 @@
       "input_tokens": 4600,
       "key": "anthropic",
       "output_tokens": 1058,
+      "reasoning_tokens": 0,
       "subscription_value_usd": null,
       "total_tokens": 200914
     }

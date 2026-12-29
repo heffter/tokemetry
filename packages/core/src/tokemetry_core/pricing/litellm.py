@@ -14,7 +14,7 @@ always carry a complete set of rates and pricing strategies stay linear.
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from tokemetry_core.models import PriceRow
@@ -28,10 +28,14 @@ _CACHE_READ_MULTIPLIER = Decimal("0.1")
 
 
 def _per_mtok(value: Any) -> Decimal | None:
-    """Convert a per-token USD cost from the source into per-MTok Decimal."""
-    if value is None:
+    """Convert a per-token USD cost into per-MTok; None if it cannot be read."""
+    if value is None or isinstance(value, bool) or not isinstance(value, int | float | str):
         return None
-    return (Decimal(str(value)) * _MTOK).normalize()
+    try:
+        price = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return (price * _MTOK).normalize() if price.is_finite() and price >= 0 else None
 
 
 def price_rows_from_litellm(

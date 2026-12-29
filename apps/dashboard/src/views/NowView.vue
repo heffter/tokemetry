@@ -13,7 +13,7 @@ import { useAsync } from '@/composables/useAsync';
 import {
   stackedTokenBarOption,
   tokenTableRows,
-  TOKEN_TABLE_HEADERS,
+  TOKEN_TABLE_HEADERS_V2,
 } from '@/lib/charts';
 import {
   cacheReadShare,
@@ -25,11 +25,12 @@ import {
   modelLabel,
   timeUntil,
   utilizationStatus,
-  windowLabel,
 } from '@/lib/format';
 
 // A limit snapshot older than this is treated as stale (collector not polling).
 const STALE_SECONDS = 600;
+// A limit that runs out within a day is urgent; later is a warning.
+const URGENT_MS = 24 * 3600 * 1000;
 const STATUS_WORD: Record<string, string> = {
   good: 'OK',
   warning: 'Warning',
@@ -42,7 +43,14 @@ import { throttle } from '@/lib/throttle';
 import type { CostResponse, Limit, StreamMessage } from '@/api/types';
 import type { SummaryNow } from '@/api/types';
 import type { LiveOverviewResponse, ProviderLimitLive } from '@/api/client';
-import { limitLabel, summarizeLiveOverview } from '@/lib/liveOverview';
+import type { ProviderV2 } from '@/api/types-v2';
+import {
+  feedText,
+  limitLabel,
+  summarizeLiveOverview,
+} from '@/lib/liveOverview';
+import { providerNamesFrom } from '@/lib/providers';
+import { limitNamesFrom, windowLabelsFrom } from '@/lib/windows';
 import { unknownUsageNote, withUnknownUsage } from '@/lib/unknownUsage';
 
 interface FeedRow {
@@ -58,6 +66,9 @@ const liveSummary = computed(() =>
   liveOverview.value ? summarizeLiveOverview(liveOverview.value) : null
 );
 const histories = ref<Record<string, number[]>>({});
+const providers = ref<ProviderV2[]>([]);
+const providerName = computed(() => providerNamesFrom(providers.value));
+const limitName = computed(() => limitNamesFrom(providers.value));
 const feed = ref<FeedRow[]>([]);
 
 const providerLiveLimits = computed<ProviderLimitLive[]>(() => {
@@ -107,35 +118,45 @@ const providerLimits = computed<Limit[]>(() => {
 const atRisk = computed(() => {
   const s = summary.value;
   if (!s || providerLimits.value.length === 0) return null;
-  const p = s.prediction;
-  if (p && p.predicted_exhaustion_at) {
-    return {
-      level: 'critical',
-      label: 'Critical',
-      text: `You will hit your ${windowLabel(p.window_kind)} in ${timeUntil(p.predicted_exhaustion_at)} — ${p.utilization_pct.toFixed(0)}%, climbing ${p.slope_pct_per_min.toFixed(1)}%/min`,
-    };
-  }
   const top = [...providerLimits.value].sort(
     (a, b) => b.utilization_pct - a.utilization_pct
   )[0];
-  if (top.age_seconds >= STALE_SECONDS) {
+  const topIsStale = top.age_seconds >= STALE_SECONDS;
+  const p = s.prediction;
+  // A window that is as good as used up now matters more than a forecast.
+  const usedUp =
+    !topIsStale && utilizationStatus(top.utilization_pct) === 'critical';
+  if (p && p.predicted_exhaustion_at && !usedUp) {
+    const soon =
+      new Date(p.predicted_exhaustion_at).getTime() - Date.now() < URGENT_MS;
+    const level = soon ? 'critical' : 'warning';
+    return {
+      level,
+      label: STATUS_WORD[level],
+      text: `${limitName.value(p.provider, p.window_kind)} runs out ${timeUntil(p.predicted_exhaustion_at)} at this pace — ${p.utilization_pct.toFixed(0)}%, climbing ${(p.slope_pct_per_min * 60).toFixed(1)}%/h`,
+    };
+  }
+  if (topIsStale) {
     return {
       level: 'warning',
       label: 'Stale',
-      text: `Limit data is ${formatDuration(top.age_seconds)} old — the collector last reported then, so live utilization is unknown.`,
+      text: `Limit data of ${providerName.value(top.provider)} is ${formatDuration(top.age_seconds)} old — live utilization is unknown.`,
     };
   }
   const level = utilizationStatus(top.utilization_pct);
   return {
     level,
     label: STATUS_WORD[level],
-    text: `${windowLabel(top.window_kind)} at ${formatPct(top.utilization_pct)} — resets ${timeUntil(top.resets_at)}`,
+    text: `${limitName.value(top.provider, top.window_kind)} at ${formatPct(top.utilization_pct)} — resets ${timeUntil(top.resets_at)}`,
   };
 });
 
-function projectedFor(windowKind: string): number | null {
+function projectedFor(limit: Limit): number | null {
   const p = summary.value?.prediction;
-  return p && p.window_kind === windowKind && p.predicted_exhaustion_at
+  return p &&
+    p.provider === limit.provider &&
+    p.window_kind === limit.window_kind &&
+    p.predicted_exhaustion_at
     ? 100
     : null;
 }
@@ -227,7 +248,7 @@ const todayCostBaseSub = computed(() => {
           : '';
       return `${formatCost(value)} subscription value${spendNote}`;
     }
-    return `${formatCost(spend)} equivalent`;
+    return `${formatCost(spend)} API spend`;
   }
   return `cost partial — ${cov.unpricedKeys.length} model(s) unpriced`;
 });
@@ -257,6 +278,9 @@ const subscriptionValueSub = computed(() => {
 async function load(): Promise<void> {
   await run(async () => {
     const client = useClient();
+    if (providers.value.length === 0) {
+      providers.value = await client.v2Providers().catch(() => []);
+    }
     summary.value = await client.summaryNow();
     cost.value = await client.cost();
     // Provider-neutral live overview (Task 73); best-effort so an older server
@@ -269,8 +293,10 @@ async function load(): Promise<void> {
     const hist: Record<string, number[]> = {};
     await Promise.all(
       summary.value.limits.map(async (l) => {
-        const rows = await client.limitsHistory(l.window_kind, 24);
-        hist[l.window_kind] = rows.map((r) => r.utilization_pct);
+        const rows = await client.limitsHistory(l.provider, l.window_kind);
+        hist[`${l.provider}-${l.window_kind}`] = rows.map(
+          (r) => r.utilization_pct
+        );
       })
     );
     histories.value = hist;
@@ -294,7 +320,7 @@ function connectStream(): void {
     if (message.type === 'ready') return;
     feed.value.unshift({
       id: feedSeq++,
-      text: `${message.machine}: ${message.accepted} ${message.type}`,
+      text: feedText(message),
     });
     feed.value = feed.value.slice(0, 12);
     throttledLoad();
@@ -332,8 +358,10 @@ onBeforeUnmount(() => {
           v-for="limit in providerLimits"
           :key="`${limit.provider}-${limit.window_kind}`"
           :limit="limit"
-          :history="histories[limit.window_kind] ?? []"
-          :projected="projectedFor(limit.window_kind)"
+          :history="histories[`${limit.provider}-${limit.window_kind}`] ?? []"
+          :projected="projectedFor(limit)"
+          :provider-name="providerName(limit.provider)"
+          :window-labels="windowLabelsFrom(providers, limit.provider)"
         />
         <div v-if="providerLimits.length === 0" class="card muted">
           No limit data yet — the collector reports these once it polls.
@@ -343,8 +371,8 @@ onBeforeUnmount(() => {
       <section class="grid tiles">
         <StatTile
           label="Burn rate"
-          :value="`${formatTokens(Math.round(summary.token_burn_rate_per_min))}/min`"
-          sub="trailing 60 minutes"
+          :value="formatTokens(Math.round(summary.token_burn_rate_per_min))"
+          sub="tokens per minute, last 60 minutes"
         />
         <StatTile
           label="Today"
@@ -361,7 +389,12 @@ onBeforeUnmount(() => {
           v-if="summary.prediction"
           label="Predicted limit"
           :value="timeUntil(summary.prediction.predicted_exhaustion_at)"
-          :sub="`resets ${timeUntil(summary.prediction.resets_at)}`"
+          :sub="
+            limitName(
+              summary.prediction.provider,
+              summary.prediction.window_kind
+            )
+          "
         />
       </section>
 
@@ -398,7 +431,7 @@ onBeforeUnmount(() => {
           </p>
           <ChartTable
             caption="Today's tokens by model and token type"
-            :columns="['Model', ...TOKEN_TABLE_HEADERS]"
+            :columns="['Model', ...TOKEN_TABLE_HEADERS_V2]"
             :rows="
               tokenTableRows(summary.today.by_model, (b) => modelLabel(b.key))
             "
@@ -433,7 +466,7 @@ onBeforeUnmount(() => {
             :key="`${limit.provider}-${limit.window_kind}`"
             class="tabular"
           >
-            {{ limitLabel(limit) }}
+            {{ limitLabel(limit, limitName) }}
             <span v-if="limit.predicted_exhaustion_at" class="muted small">
               — may exhaust
               {{ formatDateTime(limit.predicted_exhaustion_at) }}

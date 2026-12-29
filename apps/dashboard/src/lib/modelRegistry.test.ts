@@ -41,10 +41,10 @@ describe('resolveModel', () => {
     expect(resolved.known).toBe(true);
   });
 
-  it('passes a non-Claude id through as its own display and marks it known', () => {
+  it('humanizes the id of any provider and keeps the native one', () => {
     const resolved = resolveModel('gpt-5-turbo', known);
-    // No Claude-specific munging for a foreign id.
-    expect(resolved.display).toBe('gpt-5-turbo');
+    expect(resolved.display).toBe('GPT-5 Turbo');
+    expect(resolved.native).toBe('gpt-5-turbo');
     expect(resolved.known).toBe(true);
   });
 

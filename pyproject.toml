@@ -2,7 +2,7 @@
 # The installable packages live in apps/ and packages/ (uv workspace members).
 [project]
 name = "tokemetry"
-version = "0.1.0"
+version = "0.2.0"
 description = "Self-hosted multi-machine AI token usage tracking (workspace root)"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }

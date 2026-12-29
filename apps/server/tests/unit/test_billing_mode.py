@@ -54,3 +54,8 @@ def test_override_map_rejects_unknown_mode() -> None:
 def test_override_map_rejects_malformed_entry() -> None:
     with pytest.raises(ValueError, match="invalid billing_mode override"):
         _ = Settings(billing_mode_overrides="maxbook").billing_mode_override_map
+
+
+def test_a_plan_decides_only_what_nobody_configured() -> None:
+    assert resolve_billing_mode(API_BILLED, "m1", {}, on_plan=True) == SUBSCRIPTION
+    assert resolve_billing_mode(None, "m1", {"m1": API_BILLED}, on_plan=True) == API_BILLED

@@ -5,6 +5,8 @@ import {
   logVisualPieces,
   stackedComponentBarOption,
   stackedTokenBarOption,
+  TOKEN_TABLE_HEADERS_V2,
+  tokenTableRows,
   trackedTokensV2,
   V2_TOKEN_COMPONENTS,
 } from './charts';
@@ -45,6 +47,19 @@ describe('stackedTokenBarOption normalized selection', () => {
     expect(series.find((s) => s.name === 'output')!.data[0]).toBeCloseTo(50);
     const legend = opt.legend as { selected: Record<string, boolean> };
     expect(legend.selected['cache read']).toBe(false);
+  });
+});
+
+describe('token kinds of the Now page', () => {
+  it('names reasoning tokens like the other pages, not "other"', () => {
+    const bucket = { ...BUCKET, reasoning_tokens: 250, total_tokens: 1250 };
+    const opt = stackedTokenBarOption(['m'], [bucket]);
+    const series = opt.series as Ser[];
+    expect(series.find((s) => s.name === 'reasoning')!.data[0]).toBe(250);
+    expect(series.find((s) => s.name === 'other')!.data[0]).toBe(0);
+    const [cells] = tokenTableRows([bucket], (b) => b.key);
+    expect(cells).toHaveLength(TOKEN_TABLE_HEADERS_V2.length + 1);
+    expect(cells[TOKEN_TABLE_HEADERS_V2.indexOf('Reasoning') + 1]).toBe('250');
   });
 });
 

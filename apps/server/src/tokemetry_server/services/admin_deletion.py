@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, delete, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from tokemetry_core.projects import DEFAULT_ROOTS
 
 from tokemetry_server.db import models
 from tokemetry_server.services import audit
@@ -205,6 +207,7 @@ async def execute_deletion(
     dialect_name: str,
     *,
     recompute_rollups: bool = True,
+    roots: Sequence[str] = DEFAULT_ROOTS,
 ) -> DeletionResult:
     """Delete after verifying the caller's digest; audited.
 
@@ -243,7 +246,7 @@ async def execute_deletion(
             )
         )
         recomputed = await refresh_rollups_for_days(
-            session, dialect_name, preview.affected_days
+            session, dialect_name, preview.affected_days, roots
         )
 
     audit.record(

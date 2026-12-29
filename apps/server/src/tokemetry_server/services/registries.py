@@ -27,6 +27,7 @@ from tokemetry_core.models import ProviderDescriptor
 from tokemetry_core.normalization import SEED_PROVIDER_DESCRIPTORS, normalize_provider
 
 from tokemetry_server.db import models
+from tokemetry_server.services.data_quality import DataQualityService
 
 #: Seed descriptors indexed by canonical id, the source of truth for which
 #: providers count as "registered" even before startup seeding has run.
@@ -55,7 +56,11 @@ async def seed_default_providers(session: AsyncSession) -> int:
     survive a restart; only missing seed providers are inserted. Returns the
     number of rows inserted.
 
-    One narrow exception (FR-LIMIT-012): a seed provider that predates the
+    A provider that was seen before it became a built-in one is stored as unknown,
+    with its id as its name. Such a row is completed from the descriptor and its
+    open ``unknown_provider`` records are closed; a name somebody gave it stays.
+
+    One more exception (FR-LIMIT-012): a seed provider that predates the
     window registry has an empty ``windows`` list (backfilled by the migration);
     since window descriptors are registry metadata, not a user edit, they are
     filled in from the descriptor so an upgraded deployment gains its windows
@@ -69,10 +74,26 @@ async def seed_default_providers(session: AsyncSession) -> int:
             session.add(_provider_row(descriptor, registered=True, now=now))
             inserted += 1
             continue
+        if not existing.registered:
+            await _adopt(session, existing, descriptor, now)
         if descriptor.windows and not existing.windows:
             existing.windows = [window.model_dump() for window in descriptor.windows]
             existing.updated_at = now
     return inserted
+
+
+async def _adopt(
+    session: AsyncSession, row: models.Provider, descriptor: ProviderDescriptor, now: datetime
+) -> None:
+    """Turn an observed-but-unknown provider row into the built-in provider."""
+    if row.display_name == row.id:
+        row.display_name = descriptor.display_name
+    row.aliases = list(dict.fromkeys([*(row.aliases or []), *descriptor.aliases]))
+    row.pricing_strategy = row.pricing_strategy or descriptor.pricing_strategy
+    row.supported_dimensions = row.supported_dimensions or list(descriptor.supported_dimensions)
+    row.registered = True
+    row.updated_at = now
+    await DataQualityService(session).resolve_open("unknown_provider", row.id)
 
 
 def _provider_row(
@@ -127,6 +148,11 @@ class ProviderRegistryService:
         rows = (await self._session.execute(select(models.Provider))).scalars().all()
         for row in rows:
             self._index(row.id, row.aliases or [], row.registered)
+        # A stored id always stands for itself, also when it is an alias of a
+        # provider that became a built-in one later. Events are deduplicated by
+        # (provider, event id): renaming the provider would count them again.
+        for row in rows:
+            self._alias_to_id[row.id] = row.id
         self._loaded = True
 
     def _index(self, provider_id: str, aliases: list[str], registered: bool) -> None:

@@ -237,9 +237,13 @@ onMounted(() => {
         sub="of all tokens"
       />
       <StatTile
-        label="Known cost"
+        label="API spend"
         :value="formatCost(overview.cost_usd)"
-        sub="priced models, equivalent"
+        :sub="
+          overview.subscription_value_usd === null
+            ? 'all time, priced models'
+            : `all time · beside ${formatCost(overview.subscription_value_usd)} subscription value`
+        "
       />
       <StatTile
         label="Sessions"

@@ -49,3 +49,23 @@ def test_normal_population_has_no_anomalies() -> None:
     report = classify_anomalies(_baseline())
     assert report.enough_data is True
     assert report.anomalies == []
+
+
+def _with_costs(i: int, spend: float | None, value: float | None) -> SessionAgg:
+    return SessionAgg(
+        session_id=f"s{i}", project="proj", total_tokens=100_000, cost_usd=None,
+        cache_read_tokens=95_000, input_tokens=5_000,
+        actual_spend_usd=spend, subscription_value_usd=value,
+    )
+
+
+def test_each_kind_of_cost_has_its_own_baseline() -> None:
+    # Subscription sessions are worth about $50, API sessions cost about $1. A $10
+    # bill is far outside the normal bill, though it is below any plan value.
+    aggs = [_with_costs(i, None, 50.0 + i % 2) for i in range(15)]
+    aggs += [_with_costs(100 + i, 1.0 + 0.1 * (i % 2), None) for i in range(15)]
+    aggs.append(_with_costs(999, 10.0, None))
+    report = classify_anomalies(aggs)
+    assert [(a.session_id, a.reasons) for a in report.anomalies] == [("s999", ["high cost"])]
+    assert report.anomalies[0].actual_spend_usd == 10.0
+    assert report.anomalies[0].subscription_value_usd is None

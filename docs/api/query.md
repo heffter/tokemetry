@@ -6,14 +6,20 @@ OpenAPI schema is at `/openapi.json`.
 ## Summary and limits
 
 - `GET /api/v1/summary/now` -- dashboard front page: current limit gauges,
-  token burn rate (tokens/min, last 60 min), predicted exhaustion for the
-  5-hour window, and today's totals by model.
+  token burn rate (tokens/min, last 60 min), `prediction`, and today's totals by
+  model. `prediction` names the `provider` and `window_kind` of the limit that
+  will run out first, of any provider; it is `null` when none runs out before it
+  resets. It needs a few readings over at least 15 minutes, and leaves out
+  windows shorter than an hour, such as requests per minute.
 - `GET /api/v1/limits/current` -- latest snapshot per limit window.
-- `GET /api/v1/limits/history?window_kind=five_hour&hours=24` -- utilization
-  time series for one window.
-- `GET /api/v1/blocks?hours=120` -- reconstructed 5-hour blocks aligned to
-  official reset times, each with token/cost totals, peak per-minute burn,
-  and end utilization.
+- `GET /api/v1/limits/history?window_kind=primary&provider=openai&hours=24` --
+  utilization time series for one window. `provider` is optional; without it,
+  windows of the same name of several providers come mixed.
+- `GET /api/v1/blocks?hours=120` -- the usage of all providers together in steps
+  of five hours. The steps follow the resets of a `five_hour` limit window if a
+  provider reports one. Each has token totals, `actual_spend_usd` and
+  `subscription_value_usd` (never added), peak per-minute burn, and for the last
+  one the utilization of that window.
 
 Predictions extrapolate the recent slope of official utilization rather than
 guessing an absolute token budget, so they work for subscription plans whose
@@ -26,6 +32,13 @@ limits are not published.
 - `group_by`: `day`, `provider`, `model`, `machine`, `project` (served from
   `daily_rollups`), or `session` (served from `usage_events`).
 - `GET /api/v1/sessions?limit=100` -- recent sessions, newest first.
+- `GET /api/v1/report?from&to` (and `/export`) and
+  `GET /api/v1/insights/anomalies` -- the optimization report and the sessions that
+  stand out.
+- Sessions, their events, the report's scorecard and the anomalies carry
+  `actual_spend_usd` (API spend) and `subscription_value_usd`, two figures that are
+  never added. `cost_usd` beside them is legacy: the cost stored by the v1 ingest,
+  usually `null` for events from `/api/v2/ingest`.
 - `GET /api/v1/machines` -- fleet view with per-machine totals and last-seen.
 - `GET /api/v1/heatmap?from&to` -- daily calendar plus a weekday x hour punch
   card.
@@ -102,6 +115,8 @@ The trace surface under `/api/v2` (scope `query:read`); all take a bounded
 - `GET /api/v2/requests?from&to` -- logical requests with their attempt-chain
   aggregates (attempt/fallback counts, winning attempt, token and cost totals
   computed from attempts); filterable by `routing_policy` and `fallback_only`.
+  For the cost fields of attempts, requests and sessions see
+  [query-v2.md](query-v2.md#cost-fields-of-attempts-requests-and-sessions).
 - `GET /api/v2/requests/{provider}/{logical_request_id}` -- the drilldown: the
   request plus its attempts ordered by sequence for the fallback-chain UI.
 - `GET /api/v2/sessions?from&to` and `GET /api/v2/sessions/{scoped_id}` --

@@ -9,8 +9,8 @@ Type=simple
 ExecStart=%h/.local/share/tokemetry/collector/bin/tokemetry-collector --config %h/.config/tokemetry/collector.toml
 Restart=on-failure
 RestartSec=15
-# The collector only reads ~/.claude and talks to the server; no elevated
-# privileges are needed.
+# The collector only reads files of this user and talks to the server and, for
+# limits, to the providers; no elevated privileges are needed.
 NoNewPrivileges=true
 
 [Install]

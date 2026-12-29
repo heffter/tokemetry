@@ -2,23 +2,48 @@
 import DocsLayout from "../../layouts/DocsLayout.astro";
 ---
 
-<DocsLayout title="Self-hosting deployment" description="The first deployment target is a private tokemetry server with collectors on every development machine.">
-  <h2>Expected topology</h2>
+<DocsLayout title="Deployment" description="Run tokemetry on any machine with Docker. One container, one file, a few minutes.">
+  <h2>What you need</h2>
   <p>
-    Run the server on a VPS, homelab host, or private cloud node. Place it behind WireGuard when possible. Install collectors on Windows, macOS, Linux, and remote development boxes that use Claude Code.
+    A machine with Docker and Docker Compose, amd64 or arm64: a mini PC, a home server, a 64-bit Raspberry Pi, a NAS or a VPS. The default setup is one container with a SQLite file. It uses about 90 to 100 MB of memory (measured with 142,000 events). You do not need Postgres, a VPN or a VPS.
   </p>
 
-  <h2>Planned components</h2>
+  <h2>The shortest path</h2>
+  <p>
+    Take <code>docker-compose.yml</code> and <code>tokemetry.env.example</code> from
+    <a href="https://github.com/heffter/tokemetry/tree/master/deploy/standalone"><code>deploy/standalone</code></a>
+    and put them in one folder. Then:
+  </p>
+  <pre class="code-block"><code>cp tokemetry.env.example tokemetry.env
+# edit tokemetry.env and set TOKEMETRY_API_BOOTSTRAP_TOKEN
+docker compose up -d</code></pre>
+  <p>
+    Open <code>http://localhost:8787</code> and sign in with the administrator token. The image is <code>ghcr.io/heffter/tokemetry-server:0.2.0</code>. The data is kept in a Docker volume.
+  </p>
+  <p>
+    Prices are included, and the server updates them every day by itself.
+  </p>
+
+  <h2>Then add sources</h2>
+  <p>
+    In the dashboard, open Settings, API tokens and create a token for each client. Then connect a source: install the collector on a computer, point a gateway at the server, or send events from your own code.
+  </p>
+
+  <h2>Guides on GitHub</h2>
   <ul>
-    <li>FastAPI ingest and analytics service.</li>
-    <li>Postgres for durable normalized telemetry.</li>
-    <li>SQLite queue on each collector machine.</li>
-    <li>Vue dashboard served by the tokemetry server.</li>
-    <li>Optional alert delivery through ntfy, Telegram, SMTP, or custom webhooks.</li>
+    <li><a href="https://github.com/heffter/tokemetry/blob/master/docs/deployment/docker.md">Server on any Docker host</a> (docs/deployment/docker.md)</li>
+    <li><a href="https://github.com/heffter/tokemetry/blob/master/docs/sources.md">Sources: collector, gateway, OpenTelemetry, API</a> (docs/sources.md)</li>
+    <li><a href="https://github.com/heffter/tokemetry/blob/master/docs/deployment/collector.md">Collector for Windows, Linux and macOS</a> (docs/deployment/collector.md)</li>
+    <li><a href="https://github.com/heffter/tokemetry/blob/master/docs/deployment/synology.md">Synology Container Manager</a>, optional, for NAS users</li>
   </ul>
 
-  <h2>Packaging roadmap</h2>
+  <h2>Other options</h2>
   <p>
-    Docker Compose, service units, and collector install guides are planned after core ingest, analytics, and dashboard behavior are stable.
+    Postgres is the alternative to SQLite: see <code>deploy/docker-compose.yml</code>. To reach the server from other computers, use your home network, or put it behind HTTPS or a VPN. Which one is up to you.
+  </p>
+
+  <h2>What was tested</h2>
+  <p>
+    The container on Docker Desktop with NAS-like restrictions, both architectures in CI, and the Linux and Windows collectors on real machines. A real Synology and a real Mac were not tested yet.
   </p>
 </DocsLayout>

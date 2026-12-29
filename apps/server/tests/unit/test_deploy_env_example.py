@@ -9,6 +9,8 @@ an unset (or wrongly defaulted) value. This test keeps the template complete.
 import re
 from pathlib import Path
 
+from tokemetry_server import __version__
+
 _DEPLOY = Path(__file__).parents[4] / "deploy"
 _COMPOSE = _DEPLOY / "docker-compose.yml"
 _ENV_EXAMPLE = _DEPLOY / ".env.example"
@@ -41,3 +43,20 @@ def test_required_secrets_are_present() -> None:
     # the documented deploy path does not fail on an unset value.
     for required in ("POSTGRES_PASSWORD", "TOKEMETRY_API_BOOTSTRAP_TOKEN"):
         assert re.search(rf"^{required}=", text, re.MULTILINE), f"{required} not in template"
+
+
+def test_every_place_names_the_version_that_ships() -> None:
+    """Somebody who copies a command gets the server that the guide describes."""
+    root = _DEPLOY.parent
+    named: dict[str, set[str]] = {}
+    for path in (
+        "README.md",
+        "deploy/standalone/docker-compose.yml",
+        "deploy/synology/docker-compose.yml",
+        "docs/deployment/docker.md",
+        "docs/deployment/synology.md",
+        "apps/website/src/pages/docs/deployment.astro",
+    ):
+        text = (root / path).read_text(encoding="utf-8")
+        named[path] = set(re.findall(r"tokemetry-server:(\d+\.\d+\.\d+)", text))
+    assert all(versions == {__version__} for versions in named.values()), named

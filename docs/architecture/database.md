@@ -118,6 +118,9 @@ the backfill is verified (subtask 62.10).
   transcript collector's reports of one request were merged (OQ-001, see
   [event-model-v2.md](event-model-v2.md#cross-source-merge-oq-001)); NULL on
   older rows means `source_id` alone, so no backfill is needed.
+- `sources.machine` is a plain name. Until migration `0031` Postgres required it to
+  be in `machines`, which only the v1 ingest fills, so v2 reports of a new computer
+  failed there.
 - `usage_event_revisions` archives every superseded, conflicting, corrected, or
   merge-replaced state (`reason` one of
   `superseded`/`conflict`/`correction`/`merge`) with its `payload`

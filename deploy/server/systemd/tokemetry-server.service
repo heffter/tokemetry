@@ -16,8 +16,8 @@ Group=tokemetry
 WorkingDirectory=/opt/tokemetry/apps/server
 # All TOKEMETRY_-prefixed settings, including secrets, live here (mode 0600).
 EnvironmentFile=/etc/tokemetry/server.env
-# Run uvicorn from the project's virtualenv against the app factory. Bind to
-# the WireGuard address only, never a public interface.
+# Run uvicorn from the project's virtualenv against the app factory. The
+# address comes from TOKEMETRY_BIND_HOST; do not use a public one.
 ExecStart=/opt/tokemetry/apps/server/.venv/bin/uvicorn \
     tokemetry_server.app:create_app --factory \
     --host ${TOKEMETRY_BIND_HOST} --port ${TOKEMETRY_BIND_PORT}

@@ -1,32 +1,49 @@
-# Deploying the server
+# Server with Postgres, or without Docker
 
-The server runs on your VPS as two containers (app + Postgres) behind
-WireGuard. The app serves both the REST API and the built dashboard.
+For most people [docker.md](docker.md) is the right guide: one container with a
+SQLite file, on any machine. Choose this page instead when you want
 
-## Prerequisites
+- **Postgres**, for example because you want [Grafana](grafana.md) or other
+  programs to query the database directly:
+  [Docker Compose with Postgres](#docker-compose-with-postgres), or
+- **no Docker** on the machine: [native systemd](#native-systemd-without-docker).
 
-- Docker and the Compose plugin on the VPS.
-- A running WireGuard interface; note its address (for example `10.10.0.1`).
+Choose before you collect a long history: there is no command that moves data
+from SQLite to Postgres.
 
-## Steps
+Both run on any Linux machine, at home or rented. You do not need a VPS or a VPN
+for them. What matters is that the port is never open to the internet without
+encryption; see [who can reach it](#who-can-reach-it).
+
+## Docker Compose with Postgres
+
+You need Docker with the Compose plugin. The server image is built from the
+clone.
 
 ```bash
 git clone https://github.com/heffter/tokemetry.git
 cd tokemetry/deploy
 cp .env.example .env
-# Edit .env: set WG_ADDRESS to the WireGuard address, a strong
-# POSTGRES_PASSWORD, and a long random TOKEMETRY_API_BOOTSTRAP_TOKEN.
+chmod 600 .env
+```
+
+Edit `.env`:
+
+| Setting | Value |
+|---|---|
+| `WG_ADDRESS` | The address of this machine on which the server listens. `127.0.0.1` for this machine only (also right behind a reverse proxy), its address in your home network, or its VPN address. The name comes from WireGuard, but any address of the machine works. The example value is `127.0.0.1`. |
+| `POSTGRES_PASSWORD` | A long random password. Use letters and digits only, because it becomes part of an address. |
+| `TOKEMETRY_API_BOOTSTRAP_TOKEN` | The administrator token, long and random: `echo "tkm_$(openssl rand -hex 32)"`. The server refuses the example value. |
+| `TOKEMETRY_SUBSCRIPTION_MONTHLY_USD` | What you pay for subscriptions per month, as a number. Leave it empty if you have none. |
+
+```bash
 docker compose up -d --build
 ```
 
-The app is now reachable only on `http://<WG_ADDRESS>:8787` — the port is
-published on the WireGuard address, never the public interface. Open that URL
-from a machine on the VPN and enter the bootstrap token to connect.
+Open `http://<WG_ADDRESS>:8787` and sign in with the administrator token.
+Then [connect your AI tools](docker.md#connect-your-ai-tools).
 
-For a NAS on the LAN with one container and SQLite, see
-[synology.md](synology.md).
-
-## What runs
+### What runs
 
 | Service | Role |
 |---|---|
@@ -36,32 +53,40 @@ For a NAS on the LAN with one container and SQLite, see
 
 By default the background retention worker is **disabled**
 (`TOKEMETRY_RETENTION_WORKER_ENABLED=false`), so usage rows are never pruned and
-only backup files age out. To enforce policy-based row retention (the PRD
-defaults are 180-day raw events, etc.), set
-`TOKEMETRY_RETENTION_WORKER_ENABLED=true` — the Compose file passes it through,
-so add it to `.env`. See [data retention](../architecture/retention.md) for the
+only backup files age out. To enforce policy-based row retention (by
+default 180 days for raw events), set
+`TOKEMETRY_RETENTION_WORKER_ENABLED=true` in `.env`. See [data retention](../architecture/retention.md) for the
 policy and per-category defaults.
 
 ## Configuration
 
-All settings are `TOKEMETRY_`-prefixed environment variables (see
-`apps/server/src/tokemetry_server/config.py`). Common ones:
+All settings are environment variables that start with `TOKEMETRY_`. The common
+ones are explained in [docker.md](docker.md#settings), all of them in
+[`config.py`](../../apps/server/src/tokemetry_server/config.py).
 
-- `TOKEMETRY_DATABASE_URL` — set by compose to the Postgres async URL.
-- `TOKEMETRY_API_BOOTSTRAP_TOKEN` — first-run/admin token; mint per-client
-  tokens through the dashboard Settings view or `POST /api/v1/tokens`, then
-  keep the bootstrap token for administration only.
-- `TOKEMETRY_BACKUP_DIR` — directory for daily copies of a SQLite database
-  (`TOKEMETRY_BACKUP_INTERVAL_HOURS`, `TOKEMETRY_BACKUP_KEEP`). Unset by default;
-  the Compose setup backs Postgres up with the `backup` service instead.
-- `TOKEMETRY_SUBSCRIPTION_MONTHLY_USD` — shows the value multiple.
-- Alert channels — `TOKEMETRY_NTFY_TOPIC`, `TOKEMETRY_TELEGRAM_*`,
-  `TOKEMETRY_SMTP_*` (see [alerting](../alerting.md)).
+- **Compose with Postgres**: put the variable into `deploy/.env` and run
+  `docker compose up -d`. Every `TOKEMETRY_` setting there reaches the server.
+- **systemd**: every variable in `/etc/tokemetry/server.env` counts.
 
-## Transport hardening
+`TOKEMETRY_BACKUP_DIR` only works with SQLite. The Compose setup backs Postgres up
+with the `backup` service instead.
 
-The API is designed to run behind WireGuard (bound to the WireGuard address,
-never the public interface). The app also enforces, in-process (Task 70.5):
+## Who can reach it
+
+The server speaks plain HTTP, and tokens must not cross the internet that way.
+Let it listen on one of these, and nothing else:
+
+- `127.0.0.1`, with a reverse proxy that adds HTTPS,
+- an address in your home network, without forwarding the port in the router,
+- the address of a VPN, such as WireGuard.
+
+[docker.md](docker.md#reach-it-from-other-computers) has examples for Caddy and
+nginx. Behind HTTPS set `TOKEMETRY_ENABLE_HSTS=true`, so that responses carry
+`Strict-Transport-Security`.
+
+## Built-in limits
+
+The server also enforces, whatever is in front of it:
 
 - **Rate limiting** — separate token buckets for ingest and query traffic so an
   ingest burst never starves query reads. A limited request gets `429` with a
@@ -85,22 +110,17 @@ never the public interface). The app also enforces, in-process (Task 70.5):
 - **WebSocket cap** — at most `TOKEMETRY_WS_MAX_CONNECTIONS_PER_TOKEN` (default
   8) concurrent stream connections per token.
 
-**TLS**: terminate TLS in front of the app for any deployment reachable beyond
-WireGuard (a reverse proxy such as Caddy or nginx). When TLS is in place, set
-`TOKEMETRY_ENABLE_HSTS=true` so responses advertise `Strict-Transport-Security`.
-Never expose the app over plaintext on a public interface; bearer tokens must
-only travel over an encrypted channel.
+## Backup and restore
 
-## Restore a backup
-
-```bash
-docker compose exec -T db psql -U tokemetry tokemetry \
-  < <(gzip -dc /path/to/backups/tokemetry-<stamp>.sql.gz)
-```
+The `backup` service dumps Postgres every night. How to restore a dump, and how
+to back up a native installation, is in [backup-restore.md](backup-restore.md).
 
 ## Upgrades
 
+Make a [backup](backup-restore.md) first. For Compose, in the `deploy` folder:
+
 ```bash
+docker compose exec backup /usr/local/bin/backup.sh
 git pull && docker compose up -d --build
 ```
 
@@ -108,10 +128,12 @@ Migrations run automatically on startup (`TOKEMETRY_AUTO_MIGRATE=true`).
 
 ## Native systemd (without Docker)
 
-Docker Compose above is the primary path. If you would rather run directly on
-the host (for example on a small VPS without a container runtime), use the
-native systemd unit. This runs the app under uvicorn from a virtualenv and,
-by default, stores data in SQLite.
+This runs the server from a Python environment as a systemd service. By default
+it stores its data in SQLite; for a Postgres server that you already have, set
+`TOKEMETRY_DATABASE_URL`.
+
+You need git, [uv](https://docs.astral.sh/uv/) where every user finds it (for
+example in `/usr/local/bin`), and Node.js 22 with npm to build the dashboard.
 
 ```bash
 # 1. Install as a dedicated user under /opt/tokemetry.
@@ -133,8 +155,9 @@ sudo install -d -o tokemetry -g tokemetry /var/lib/tokemetry
 sudo install -d /etc/tokemetry
 sudo cp deploy/server/tokemetry-server.env.example /etc/tokemetry/server.env
 sudo chmod 600 /etc/tokemetry/server.env
-# Edit /etc/tokemetry/server.env: set TOKEMETRY_BIND_HOST to the WireGuard
-# address, a long random TOKEMETRY_API_BOOTSTRAP_TOKEN, and adjust paths.
+# Edit /etc/tokemetry/server.env: a long random TOKEMETRY_API_BOOTSTRAP_TOKEN, and
+# TOKEMETRY_BIND_HOST: 127.0.0.1 or an address that this machine has.
+# For daily backups add: TOKEMETRY_BACKUP_DIR=/var/lib/tokemetry/backups
 
 # 5. Install and start the unit.
 sudo cp deploy/server/systemd/tokemetry-server.service /etc/systemd/system/
@@ -142,6 +165,10 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now tokemetry-server
 ```
 
-Logs: `journalctl -u tokemetry-server -f`. Upgrade with
-`git pull`, re-install/re-build (steps 2), then
-`sudo systemctl restart tokemetry-server`. Migrations still run on startup.
+Open the address in a browser and sign in.
+
+Logs: `journalctl -u tokemetry-server -f`.
+
+To upgrade, make a [backup](backup-restore.md#native-installation), update the
+clone with `sudo -u tokemetry git -C /opt/tokemetry pull`, repeat step 2, and run
+`sudo systemctl restart tokemetry-server`. Migrations run at the start.

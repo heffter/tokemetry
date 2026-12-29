@@ -1,8 +1,10 @@
 """HTTP tests for the query API endpoints."""
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 _MACHINE = {"name": "box-1", "platform": "linux", "collector_version": "0.1.0"}
@@ -71,6 +73,110 @@ def test_summary_now(client: TestClient, auth: dict[str, str]) -> None:
     assert any(limit["window_kind"] == "five_hour" for limit in data["limits"])
     assert "token_burn_rate_per_min" in data
     assert "today" in data
+
+
+def test_summary_now_predicts_for_any_provider(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    now = datetime.now(UTC)
+    snapshots = [
+        {
+            "schema_version": 2, "provider": "openai", "window_kind": "primary",
+            "ts": (now - timedelta(minutes=minutes)).isoformat(),
+            "utilization_pct": 80 - minutes / 2, "unit": None, "machine": "box-1",
+            "resets_at": (now + timedelta(hours=3)).isoformat(),
+            "source": {"type": "collector", "name": "c", "version": "1", "instance_id": "box-1"},
+        }
+        for minutes in range(60, -1, -10)
+    ]
+    response = client.post(
+        "/api/v2/ingest/limits",
+        json={"schema_version": 2, "snapshots": snapshots}, headers=auth,
+    )
+    assert response.status_code == 200, response.text
+
+    prediction = _get(client, auth, "/api/v1/summary/now")["prediction"]
+    assert (prediction["provider"], prediction["window_kind"]) == ("openai", "primary")
+    assert prediction["predicted_exhaustion_at"] is not None
+    url = "/api/v1/limits/history?window_kind=primary&provider="
+    assert len(_get(client, auth, url + "openai")) == 7
+    assert _get(client, auth, url + "anthropic") == []
+
+
+def test_reasoning_tokens_and_both_cost_kinds_are_reported(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    now = datetime.now(UTC).isoformat()
+    event = {
+        "schema_version": 2, "event_kind": "attempt", "finality": "final", "sequence": 0,
+        "event_id": "r1", "provider": "openai", "native_model": "gpt-5", "ts_started": now,
+        "machine": "box-1", "input_tokens": 10, "output_tokens": 5, "reasoning_tokens": 85,
+        "success": True,
+        "source": {"type": "gateway", "name": "g", "version": "1", "instance_id": "box-1"},
+    }
+    response = client.post(
+        "/api/v2/ingest/events", json={"schema_version": 2, "events": [event]}, headers=auth
+    )
+    assert response.status_code == 200, response.text
+    assert client.post("/api/v1/admin/rebuild-rollups", headers=auth).status_code == 200
+
+    (bucket,) = _get(client, auth, "/api/v1/summary/now")["today"]["by_model"]
+    assert (bucket["reasoning_tokens"], bucket["total_tokens"]) == (85, 100)
+    assert "subscription_value_usd" in _get(client, auth, "/api/v1/summary/overview")
+
+
+def test_v1_sessions_report_and_anomalies_show_costs_of_v2_events(
+    client: TestClient, auth: dict[str, str], read_engine: sa.Engine
+) -> None:
+    now = datetime.now(UTC)
+    events = [
+        {
+            "schema_version": 2, "event_kind": "attempt", "finality": "final", "sequence": 0,
+            "event_id": f"c{i}", "provider": "openai", "native_model": "gpt-5",
+            "ts_started": (now - timedelta(minutes=1)).isoformat(), "machine": "box-1",
+            "session_id": f"s{i}", "input_tokens": 100_000, "success": True,
+            "source": {"type": "gateway", "name": "g", "version": "1", "instance_id": "box-1"},
+        }
+        for i in range(21)
+    ]
+    assert client.post(
+        "/api/v2/ingest/events", json={"schema_version": 2, "events": events}, headers=auth
+    ).status_code == 200
+    with read_engine.begin() as conn:
+        for i in range(21):
+            conn.execute(
+                sa.text(
+                    "INSERT INTO computed_costs (provider, event_id, pricing_version,"
+                    " cost_status, amount, currency, billing_mode,"
+                    " subscription_equivalent_amount, calculated_at, active)"
+                    " VALUES ('openai', :e, 'v', 'priced', :amount, 'USD', :mode, :value,"
+                    " CURRENT_TIMESTAMP, 1)"
+                ),
+                {
+                    "e": f"c{i}", "amount": None if i == 0 else (90 if i == 20 else 1),
+                    "mode": "subscription" if i == 0 else "api_billed",
+                    "value": 2 if i == 0 else None,
+                },
+            )
+
+    sessions = {s["session_id"]: s for s in _get(client, auth, "/api/v1/sessions")}
+    assert Decimal(sessions["s1"]["actual_spend_usd"]) == 1
+    assert sessions["s1"]["subscription_value_usd"] is None
+    assert sessions["s0"]["actual_spend_usd"] is None
+    assert Decimal(sessions["s0"]["subscription_value_usd"]) == 2
+    (event,) = _get(client, auth, "/api/v1/sessions/s0")["events"]
+    assert Decimal(event["subscription_value_usd"]) == 2
+
+    scorecard = _get(client, auth, "/api/v1/report")["scorecard"]
+    assert Decimal(scorecard["actual_spend_usd"]) == 109
+    assert Decimal(scorecard["subscription_value_usd"]) == 2
+
+    (anomaly,) = _get(client, auth, "/api/v1/insights/anomalies")["anomalies"]
+    assert (anomaly["session_id"], anomaly["actual_spend_usd"]) == ("s20", 90.0)
+
+    exported = client.get("/api/v1/report/export?size=full", headers=auth).text
+    assert "| API spend | $109.00 |" in exported
+    assert "| $90.00 | - |" in exported
 
 
 def test_usage_grouped_by_model(client: TestClient, auth: dict[str, str]) -> None:

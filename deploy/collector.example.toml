@@ -1,17 +1,19 @@
 # tokemetry collector configuration (example).
 # Copy to a machine-local path and fill in the values. Never commit a file
 # containing a real api_token.
+#
+# The collector reads local files and subscription limits. Other ways to send
+# usage, for any provider and tool: docs/sources.md.
 
-# Base URL of the tokemetry server, as this machine reaches it: the address of
-# the NAS or server on the LAN, or its WireGuard address.
-server_url = "http://10.10.0.1:8787"
+# Address of your tokemetry server, as this machine reaches it.
+server_url = "http://192.168.1.20:8787"
 
 # Bearer token of this machine, made in the dashboard (Settings, kind
 # "Collector"). Never the administrator token: whoever gets this file has it.
 api_token = "tkm_replace_me"
 
 # Stable name identifying this machine in the dashboard.
-machine_name = "desk-windows"
+machine_name = "my-desktop"
 
 # How often to run a collection cycle, in seconds.
 poll_interval_seconds = 60
@@ -26,12 +28,15 @@ upload_batch_size = 500
 # taken from the directory of this file.
 state_db_path = "tokemetry-collector-state.sqlite3"
 
-# Usage sources to tail.
+# Usage: local files to read. Claude Code is the only built-in one today. Set it
+# to false if you do not use it.
 [sources.claude_code]
 enabled = true
 # claude_home = "C:/Users/you/.claude"   # optional; defaults to ~/.claude
 
-# Limit sources to poll.
+# Limits: how full the windows of your subscriptions are. Switch on what you have.
+
+# Anthropic subscription, read with the sign-in of Claude Code.
 [limits.anthropic_oauth]
 enabled = true
 

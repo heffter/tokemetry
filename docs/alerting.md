@@ -8,8 +8,8 @@ default 60) and on demand via the API. Each firing is recorded in
 
 | Kind | Fires when | Threshold |
 |---|---|---|
-| `limit_pct` | a limit window's utilization reaches the threshold | percent (default 80); `window_kind` selects the window |
-| `predicted_exhaustion` | the 5-hour block is predicted to hit 100% before it resets | — |
+| `limit_pct` | the use of a limit window reaches the threshold | percent (default 80); `window_kind` selects the window, `*` means every window of every provider |
+| `predicted_exhaustion` | a limit window of any provider will run out before it resets, at the current pace | — |
 | `burn_rate` | token burn rate exceeds the threshold | tokens/min (default 5000) |
 | `collector_stale` | a machine has not reported within the threshold: no events and no heartbeat (limit snapshot) from any of its unrevoked sources; machines whose sources are all revoked are retired and skipped | minutes (default 30) |
 | `stale_source` | a reporting source has not ingested within the threshold | minutes (default: the source type's staleness threshold, e.g. 30 for collectors, 10 for gateways; critical at 4x) |
@@ -19,6 +19,34 @@ default 60) and on demand via the API. Each firing is recorded in
 | `latency_p95` | the p95 of `latency_ms` in the window crosses the threshold | milliseconds (warn default 10000, crit 30000) |
 | `fallback_rate` | the share of logical requests that fell back crosses the threshold | percent (warn default 10, crit 25) |
 | `schema_drift` | a source reports an unsupported schema version, or accumulates validation rejections | rejection count (warn default 5, crit 20); a version mismatch is always critical |
+
+## Rules on a new server
+
+A new server starts with three rules, which send to ntfy once you set it up:
+
+- **Any limit**: every limit window the server has readings of, whichever provider
+  reports it. Warning at 80%, critical at 95%.
+- **Predicted exhaustion**: a limit that will run out before it resets.
+- **Collector offline**: a computer has not reported for 30 minutes.
+
+There is nothing to set up per provider. A server that already has rules keeps
+them as they are; to get the same there, add a "Limit %" rule for "Every limit of
+every provider" and delete the rules for single windows.
+
+How the two limit rules work:
+
+- Each window is announced once per cooldown, also when several computers report
+  it, and has its own recovery notice.
+- Windows shorter than an hour (requests or tokens per minute) are left out, and
+  so is a reading whose window has already reset.
+- A window with an enabled `limit_pct` rule of its own is left to that rule. So
+  you can give one limit other thresholds without being told twice.
+- "Predicted exhaustion" warns before a limit reaches its warning threshold. Above
+  that, the limit rule sends one message that also says when the limit runs out,
+  and the forecast rule stays silent for that window. If the two rules use other
+  channels or quiet hours, each sends its own.
+- A forecast needs at least 4 readings over 15 minutes. `window_kind` and the
+  provider filter narrow `predicted_exhaustion` down; without them it watches all.
 
 Severity is derived (for example `limit_pct` is `warning`, or `critical` at
 95%+). Rules are stored in `alert_rules`; their logic is selected by `kind`.
@@ -67,9 +95,9 @@ content-free.
 
 Not every kind can honor every dimension: ledger-scanning kinds (`burn_rate`,
 `unpriced_events`, `unknown_model`, `failure_rate`, `latency_p95`) honor all
-five; `fallback_rate` honors `provider` and `model` only; `limit_pct` honors
-`provider` only; `stale_source` and `schema_drift` honor `source` only;
-`predicted_exhaustion` and `collector_stale` are global.
+five; `fallback_rate` honors `provider` and `model` only; `limit_pct` and
+`predicted_exhaustion` honor `provider` only; `stale_source` and `schema_drift` honor `source` only;
+`collector_stale` is global.
 
 The sliding-window reliability kinds also take `config.window_minutes` (default
 60) and `config.min_samples` (default 20).
@@ -111,7 +139,8 @@ For a deployment reporting Anthropic, OpenAI, and Z.ai usage:
 
 - **Cooldown** (`cooldown_seconds`): a rule will not fire again until the
   cooldown since its last event has elapsed.
-- **Quiet hours** (`quiet_hours = {"start_hour": 22, "end_hour": 7}`, UTC):
+- **Quiet hours** (`quiet_hours = {"start_hour": 22, "end_hour": 7}`, in the time zone
+  of `TOKEMETRY_TIMEZONE`, by default UTC):
   the rule is skipped while the current hour is inside the window (wrapping
   past midnight is handled).
 

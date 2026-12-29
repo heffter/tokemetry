@@ -142,3 +142,23 @@ async def test_no_unknown_usage_is_zero(async_session: AsyncSession) -> None:
     await _seed(async_session)
     overview = await build_live_overview(async_session, QueryFilters(), _NOW)
     assert overview.unknown_usage_calls_today == 0
+
+
+async def test_estimates_use_the_limits_own_provider(async_session: AsyncSession) -> None:
+    """Another provider's traffic does not use up this limit, and a limit that
+    reports only a percentage gets its estimate from the trend."""
+    recent = _NOW - timedelta(minutes=5)
+    async_session.add(_event("a1", "anthropic", "claude-sonnet-4-5", recent, output=900_000))
+    async_session.add(_limit("openai", 50.0, 5_000))
+    for minutes in range(60, -1, -10):
+        reading = _limit("zai", 90 - minutes / 2, 0)
+        reading.window_kind, reading.ts = "prompt_5h", _NOW - timedelta(minutes=minutes)
+        reading.remaining = reading.limit_amount = None
+        reading.unit = "prompts"
+        async_session.add(reading)
+    await async_session.commit()
+
+    overview = await build_live_overview(async_session, QueryFilters(), _NOW)
+    limits = {limit.provider: limit for limit in overview.provider_limits}
+    assert limits["openai"].predicted_exhaustion_at is None
+    assert limits["zai"].predicted_exhaustion_at == _NOW + timedelta(minutes=20)

@@ -52,6 +52,6 @@ Per attempt. No content.
 
 ## Not stored
 
-Prompt or response text, tool arguments, file paths/contents, code, or any
+Prompt or response text, tool arguments, file contents, code, or any
 message body. Connection secrets (provider API keys, OAuth tokens) never leave
 the collector/proxy and are never sent to the server.

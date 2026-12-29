@@ -47,6 +47,17 @@ describe('ApiClient', () => {
     expect(init.headers.Authorization).toBe('Bearer tkm_secret');
   });
 
+  it('asks for the limit history of one provider', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(jsonResponse([]));
+    const client = new ApiClient('t', '', fetchFn as unknown as typeof fetch);
+
+    await client.limitsHistory('openai', 'primary');
+
+    expect(fetchFn.mock.calls[0][0]).toBe(
+      '/api/v1/limits/history?provider=openai&window_kind=primary&hours=24'
+    );
+  });
+
   it('throws ApiError on non-2xx', async () => {
     const fetchFn = vi
       .fn()

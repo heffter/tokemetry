@@ -8,6 +8,7 @@
       "input_tokens": 0,
       "key": "claude-sonnet-4-5",
       "output_tokens": 0,
+      "reasoning_tokens": 0,
       "subscription_value_usd": null,
       "total_tokens": 65000
     },
@@ -19,6 +20,7 @@
       "input_tokens": 300,
       "key": "claude-fable-5",
       "output_tokens": 50,
+      "reasoning_tokens": 0,
       "subscription_value_usd": null,
       "total_tokens": 350
     },
@@ -30,6 +32,7 @@
       "input_tokens": 4300,
       "key": "claude-opus-4-5",
       "output_tokens": 1008,
+      "reasoning_tokens": 0,
       "subscription_value_usd": null,
       "total_tokens": 135564
     }

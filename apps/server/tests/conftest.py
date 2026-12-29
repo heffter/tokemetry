@@ -19,6 +19,10 @@ from tokemetry_server.db.migrate import upgrade_to_head, upgrade_to_revision
 from tokemetry_server.services.registries import seed_default_providers
 from tokemetry_server.services.sources import SourceRegistryService
 
+# Tests start without prices and never fetch any; the tests of the updates turn
+# them on for themselves.
+os.environ["TOKEMETRY_PRICE_UPDATES_ENABLED"] = "false"
+
 #: An aiProviderProxy-shaped gateway source, reused by the proxy and dashboard
 #: epics (Tasks 65 and 67) so they exercise a registered gateway consistently.
 GATEWAY_SOURCE = SourceRef(

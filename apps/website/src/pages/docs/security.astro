@@ -2,24 +2,31 @@
 import DocsLayout from "../../layouts/DocsLayout.astro";
 ---
 
-<DocsLayout title="Privacy and security" description="tokemetry is designed so usage telemetry can be centralized without centralizing conversation content.">
-  <h2>Privacy boundary</h2>
+<DocsLayout title="Privacy and security" description="What tokemetry stores, what it never stores, and how the server protects it.">
+  <h2>What is stored</h2>
   <p>
-    Conversation content, prompts, responses, and source code are not part of the website's v1 telemetry model. The collector uploads usage metadata and normalized counters needed for limit windows, burn-rate, history, and API analytics.
+    Token counts, model, times, session id, project path, git branch, client version, machine name, limits and similar technical data. No prompts and no answers. Provider sign-ins never leave the computer they are on.
   </p>
 
-  <h2>Credential handling</h2>
+  <h2>Tokens</h2>
   <p>
-    OAuth tokens remain on the collector machine. Server API tokens are expected to use bearer authentication and hashed storage. The production server should run on infrastructure controlled by the user.
+    Every client uses its own token with the fewest rights it needs. A token created without scopes can only upload. Changes to alerts and prices need admin scopes. Revoked sources are refused on every route.
   </p>
 
-  <h2>Network posture</h2>
+  <h2>The server</h2>
+  <ul>
+    <li>Uploads are refused before the body is read when the caller has no valid token.</li>
+    <li>The container runs unprivileged and read-only.</li>
+    <li>Dependencies are checked against OSV on every change and every week.</li>
+  </ul>
+
+  <h2>Network</h2>
   <p>
-    The default deployment posture is private-first: a server reachable over WireGuard or a similarly restricted network path, with HTTPS at the edge where appropriate.
+    The server listens on port 8787 over plain HTTP. Keep it on your home network, or put it behind HTTPS or a VPN when it must be reachable from outside. A VPN is one option, not a requirement.
   </p>
 
-  <h2>Website collection</h2>
+  <h2>This website</h2>
   <p>
-    The public website does not add analytics, cookies, account systems, or data collection by default.
+    The public website adds no analytics, cookies or accounts. tokemetry itself sends no telemetry to anyone. Once a day it downloads a public price list; this can be switched off.
   </p>
 </DocsLayout>

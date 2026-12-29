@@ -1,6 +1,7 @@
 {
   "events": [
     {
+      "actual_spend_usd": null,
       "cache_read_tokens": 2000,
       "cache_write_long_tokens": 0,
       "cache_write_short_tokens": 100,
@@ -8,10 +9,12 @@
       "input_tokens": 800,
       "model": "claude-opus-4-5",
       "output_tokens": 100,
+      "subscription_value_usd": null,
       "total_tokens": 3000,
       "ts": "<ts>"
     },
     {
+      "actual_spend_usd": null,
       "cache_read_tokens": 500,
       "cache_write_long_tokens": 200,
       "cache_write_short_tokens": 0,
@@ -19,6 +22,7 @@
       "input_tokens": 1000,
       "model": "claude-opus-4-5",
       "output_tokens": 648,
+      "subscription_value_usd": null,
       "total_tokens": 2348,
       "ts": "<ts>"
     }

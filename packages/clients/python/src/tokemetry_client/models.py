@@ -119,12 +119,16 @@ class AnomalyOut(BaseModel):
     One flagged session and why it stood out.
     """
 
+    actual_spend_usd: Annotated[float | None, Field(title='Actual Spend Usd')] = None
     cache_hit_rate: Annotated[float, Field(title='Cache Hit Rate')]
     cost_usd: Annotated[float | None, Field(title='Cost Usd')]
     project: Annotated[str | None, Field(title='Project')]
     reasons: Annotated[list[str], Field(title='Reasons')]
     session_id: Annotated[str, Field(title='Session Id')]
     severity_score: Annotated[float, Field(title='Severity Score')]
+    subscription_value_usd: Annotated[
+        float | None, Field(title='Subscription Value Usd')
+    ] = None
     total_tokens: Annotated[int, Field(title='Total Tokens')]
 
 
@@ -138,12 +142,34 @@ class AnomalyReportOut(BaseModel):
     session_count: Annotated[int, Field(title='Session Count')]
 
 
+class ActualSpendUsd(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: Annotated[
+        str,
+        Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Actual Spend Usd'),
+    ]
+
+
 class CostUsd(RootModel[str]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
     root: Annotated[
         str, Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Cost Usd')
+    ]
+
+
+class SubscriptionValueUsd(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: Annotated[
+        str,
+        Field(
+            pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Subscription Value Usd'
+        ),
     ]
 
 
@@ -155,10 +181,14 @@ class AttemptOut(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
+    actual_spend_usd: Annotated[
+        ActualSpendUsd | None, Field(title='Actual Spend Usd')
+    ] = None
     agent_id: Annotated[str | None, Field(title='Agent Id')]
     cache_read_tokens: Annotated[int, Field(title='Cache Read Tokens')]
     cache_write_long_tokens: Annotated[int, Field(title='Cache Write Long Tokens')]
     cache_write_short_tokens: Annotated[int, Field(title='Cache Write Short Tokens')]
+    cost_status: Annotated[str | None, Field(title='Cost Status')] = None
     cost_usd: Annotated[CostUsd | None, Field(title='Cost Usd')]
     event_id: Annotated[str, Field(title='Event Id')]
     input_tokens: Annotated[int, Field(title='Input Tokens')]
@@ -175,6 +205,9 @@ class AttemptOut(BaseModel):
     source: Annotated[str, Field(title='Source')]
     sources: Annotated[list[str], Field(title='Sources')]
     span_id: Annotated[str | None, Field(title='Span Id')]
+    subscription_value_usd: Annotated[
+        SubscriptionValueUsd | None, Field(title='Subscription Value Usd')
+    ] = None
     success: Annotated[bool, Field(title='Success')]
     trace_id: Annotated[str | None, Field(title='Trace Id')]
     ts_completed: Annotated[str | None, Field(title='Ts Completed')]
@@ -215,11 +248,17 @@ class BlockOut(BaseModel):
     One reconstructed 5-hour usage block.
     """
 
+    actual_spend_usd: Annotated[
+        ActualSpendUsd | None, Field(title='Actual Spend Usd')
+    ] = None
     cost_usd: Annotated[CostUsd | None, Field(title='Cost Usd')]
     end: Annotated[str, Field(title='End')]
     end_utilization_pct: Annotated[float | None, Field(title='End Utilization Pct')]
     peak_tokens_per_min: Annotated[int, Field(title='Peak Tokens Per Min')]
     start: Annotated[str, Field(title='Start')]
+    subscription_value_usd: Annotated[
+        SubscriptionValueUsd | None, Field(title='Subscription Value Usd')
+    ] = None
     total_tokens: Annotated[int, Field(title='Total Tokens')]
 
 
@@ -334,22 +373,30 @@ class DailyAggregateIn(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    cache_read_tokens: Annotated[int | None, Field(ge=0, title='Cache Read Tokens')] = 0
+    cache_read_tokens: Annotated[
+        int | None, Field(ge=0, le=1000000000000000, title='Cache Read Tokens')
+    ] = 0
     cache_write_long_tokens: Annotated[
-        int | None, Field(ge=0, title='Cache Write Long Tokens')
+        int | None, Field(ge=0, le=1000000000000000, title='Cache Write Long Tokens')
     ] = 0
     cache_write_short_tokens: Annotated[
-        int | None, Field(ge=0, title='Cache Write Short Tokens')
+        int | None, Field(ge=0, le=1000000000000000, title='Cache Write Short Tokens')
     ] = 0
     day: Annotated[date_aliased, Field(title='Day')]
-    input_tokens: Annotated[int | None, Field(ge=0, title='Input Tokens')] = 0
+    input_tokens: Annotated[
+        int | None, Field(ge=0, le=1000000000000000, title='Input Tokens')
+    ] = 0
     message_count: Annotated[int | None, Field(ge=0, title='Message Count')] = 0
     native_model: Annotated[
         str, Field(max_length=200, min_length=1, title='Native Model')
     ]
-    output_tokens: Annotated[int | None, Field(ge=0, title='Output Tokens')] = 0
+    output_tokens: Annotated[
+        int | None, Field(ge=0, le=1000000000000000, title='Output Tokens')
+    ] = 0
     provider: Annotated[str, Field(max_length=50, min_length=1, title='Provider')]
-    total_tokens: Annotated[int | None, Field(ge=0, title='Total Tokens')] = 0
+    total_tokens: Annotated[
+        int | None, Field(ge=0, le=1000000000000000, title='Total Tokens')
+    ] = 0
 
 
 class DataQualityEventOut(BaseModel):
@@ -800,17 +847,21 @@ class OverviewOut(BaseModel):
     machine_count: Annotated[int, Field(title='Machine Count')]
     output_tokens: Annotated[int, Field(title='Output Tokens')]
     session_count: Annotated[int, Field(title='Session Count')]
+    subscription_value_usd: Annotated[
+        SubscriptionValueUsd | None, Field(title='Subscription Value Usd')
+    ] = None
     total_tokens: Annotated[int, Field(title='Total Tokens')]
 
 
 class PredictionOut(BaseModel):
     """
-    Extrapolated exhaustion for a limit window.
+    The limit window, of any provider, that will run out first.
     """
 
     predicted_exhaustion_at: Annotated[
         str | None, Field(title='Predicted Exhaustion At')
     ]
+    provider: Annotated[str, Field(title='Provider')]
     resets_at: Annotated[str | None, Field(title='Resets At')]
     slope_pct_per_min: Annotated[float, Field(title='Slope Pct Per Min')]
     utilization_pct: Annotated[float, Field(title='Utilization Pct')]
@@ -920,6 +971,20 @@ class PriceRowIn(BaseModel):
     ]
     provider: Annotated[str, Field(max_length=50, min_length=1, title='Provider')]
     source: Annotated[str | None, Field(max_length=50, title='Source')] = 'manual'
+
+
+class PriceUpdatesOut(BaseModel):
+    """
+    When the prices were last checked and changed by themselves.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    changed_at: Annotated[str | None, Field(title='Changed At')]
+    checked_at: Annotated[str | None, Field(title='Checked At')]
+    enabled: Annotated[bool, Field(title='Enabled')]
+    interval_hours: Annotated[float, Field(title='Interval Hours')]
 
 
 class PricingOut(BaseModel):
@@ -1203,6 +1268,9 @@ class RequestOut(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
+    actual_spend_usd: Annotated[
+        ActualSpendUsd | None, Field(title='Actual Spend Usd')
+    ] = None
     attempt_count: Annotated[int, Field(title='Attempt Count')]
     cost_usd: Annotated[CostUsd | None, Field(title='Cost Usd')]
     fallback_count: Annotated[int, Field(title='Fallback Count')]
@@ -1212,9 +1280,13 @@ class RequestOut(BaseModel):
     routing_policy: Annotated[str | None, Field(title='Routing Policy')]
     routing_reason: Annotated[str | None, Field(title='Routing Reason')]
     session_id: Annotated[str | None, Field(title='Session Id')]
+    subscription_value_usd: Annotated[
+        SubscriptionValueUsd | None, Field(title='Subscription Value Usd')
+    ] = None
     total_tokens: Annotated[int, Field(title='Total Tokens')]
     ts_first: Annotated[str | None, Field(title='Ts First')]
     ts_last: Annotated[str | None, Field(title='Ts Last')]
+    unpriced_event_count: Annotated[int | None, Field(title='Unpriced Event Count')] = 0
     winning_attempt_id: Annotated[str | None, Field(title='Winning Attempt Id')]
 
 
@@ -1342,18 +1414,6 @@ class CostPricedUsd(RootModel[str]):
     ]
 
 
-class SubscriptionValueUsd(RootModel[str]):
-    model_config = ConfigDict(
-        regex_engine="python-re",
-    )
-    root: Annotated[
-        str,
-        Field(
-            pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Subscription Value Usd'
-        ),
-    ]
-
-
 class RollupOut(BaseModel):
     """
     One daily_rollups row exposed for external tooling (stable columns).
@@ -1437,6 +1497,13 @@ class ScorecardOut(BaseModel):
     Global optimization scorecard.
     """
 
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    actual_spend_usd: Annotated[
+        str,
+        Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Actual Spend Usd'),
+    ]
     cache_hit_rate: Annotated[float, Field(title='Cache Hit Rate')]
     cache_read_tokens: Annotated[int, Field(title='Cache Read Tokens')]
     cache_write_tokens: Annotated[int, Field(title='Cache Write Tokens')]
@@ -1448,6 +1515,12 @@ class ScorecardOut(BaseModel):
     output_tokens: Annotated[int, Field(title='Output Tokens')]
     session_count: Annotated[int, Field(title='Session Count')]
     sidechain_share: Annotated[float, Field(title='Sidechain Share')]
+    subscription_value_usd: Annotated[
+        str,
+        Field(
+            pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Subscription Value Usd'
+        ),
+    ]
     top_models: Annotated[list[TopModel], Field(title='Top Models')]
     total_tokens: Annotated[int, Field(title='Total Tokens')]
     total_turns: Annotated[int, Field(title='Total Turns')]
@@ -1471,6 +1544,9 @@ class SessionEventOut(BaseModel):
     One usage event in a session drill-down (metadata only).
     """
 
+    actual_spend_usd: Annotated[
+        ActualSpendUsd | None, Field(title='Actual Spend Usd')
+    ] = None
     cache_read_tokens: Annotated[int, Field(title='Cache Read Tokens')]
     cache_write_long_tokens: Annotated[int, Field(title='Cache Write Long Tokens')]
     cache_write_short_tokens: Annotated[int, Field(title='Cache Write Short Tokens')]
@@ -1478,6 +1554,9 @@ class SessionEventOut(BaseModel):
     input_tokens: Annotated[int, Field(title='Input Tokens')]
     model: Annotated[str, Field(title='Model')]
     output_tokens: Annotated[int, Field(title='Output Tokens')]
+    subscription_value_usd: Annotated[
+        SubscriptionValueUsd | None, Field(title='Subscription Value Usd')
+    ] = None
     total_tokens: Annotated[int, Field(title='Total Tokens')]
     ts: Annotated[str, Field(title='Ts')]
 
@@ -1549,13 +1628,16 @@ class SourceType(
 
 class SourceUpdateRequest(BaseModel):
     """
-    Mutable source fields (label and billing mode); event identity is fixed.
+    Mutable source fields; event identity is fixed.
+
+    ``revoked: false`` undoes ``POST /sources/{id}/revoke``.
     """
 
     model_config = ConfigDict(
         extra='forbid',
     )
     billing_mode: Annotated[str | None, Field(title='Billing Mode')] = None
+    revoked: Annotated[bool | None, Field(title='Revoked')] = None
     token_label: Annotated[str | None, Field(title='Token Label')] = None
 
 
@@ -1576,20 +1658,28 @@ class TestChannelResult(BaseModel):
     delivered: Annotated[bool, Field(title='Delivered')]
 
 
+class Scopes(RootModel[list[str]]):
+    root: Annotated[list[str], Field(min_length=1, title='Scopes')]
+
+
+class SourceAllowlist(RootModel[list[str]]):
+    root: Annotated[list[str], Field(min_length=1, title='Source Allowlist')]
+
+
 class TokenCreateRequest(BaseModel):
     """
     Request to mint an API token.
 
-    ``scopes`` default to the full set when omitted (compatibility with
-    pre-scope clients); ``source_allowlist`` optionally restricts which
-    reporting sources the token may ingest for.
+    ``scopes`` default to those of a collector, ``ingest:events`` and
+    ``ingest:limits``; ``source_allowlist`` optionally restricts which reporting
+    sources the token may ingest for.
     """
 
     label: Annotated[str, Field(title='Label')]
-    scopes: Annotated[list[str] | None, Field(title='Scopes')] = None
-    source_allowlist: Annotated[list[str] | None, Field(title='Source Allowlist')] = (
-        None
-    )
+    scopes: Annotated[Scopes | None, Field(title='Scopes')] = None
+    source_allowlist: Annotated[
+        SourceAllowlist | None, Field(title='Source Allowlist')
+    ] = None
 
 
 class TokenCreatedOut(BaseModel):
@@ -1657,6 +1747,10 @@ class UsageBucketOut(BaseModel):
     input_tokens: Annotated[int, Field(title='Input Tokens')]
     key: Annotated[str, Field(title='Key')]
     output_tokens: Annotated[int, Field(title='Output Tokens')]
+    reasoning_tokens: Annotated[int | None, Field(title='Reasoning Tokens')] = 0
+    subscription_value_usd: Annotated[
+        SubscriptionValueUsd | None, Field(title='Subscription Value Usd')
+    ] = None
     total_tokens: Annotated[int, Field(title='Total Tokens')]
 
 
@@ -1700,12 +1794,14 @@ class UsageEventIn(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    cache_read_tokens: Annotated[int | None, Field(ge=0, title='Cache Read Tokens')] = 0
+    cache_read_tokens: Annotated[
+        int | None, Field(ge=0, le=1000000000000, title='Cache Read Tokens')
+    ] = 0
     cache_write_long_tokens: Annotated[
-        int | None, Field(ge=0, title='Cache Write Long Tokens')
+        int | None, Field(ge=0, le=1000000000000, title='Cache Write Long Tokens')
     ] = 0
     cache_write_short_tokens: Annotated[
-        int | None, Field(ge=0, title='Cache Write Short Tokens')
+        int | None, Field(ge=0, le=1000000000000, title='Cache Write Short Tokens')
     ] = 0
     client_version: Annotated[ClientVersion | None, Field(title='Client Version')] = (
         None
@@ -1714,12 +1810,16 @@ class UsageEventIn(BaseModel):
     event_id: Annotated[str, Field(max_length=200, min_length=1, title='Event Id')]
     extra: Annotated[dict[str, Any] | None, Field(title='Extra')] = None
     git_branch: Annotated[GitBranch | None, Field(title='Git Branch')] = None
-    input_tokens: Annotated[int | None, Field(ge=0, title='Input Tokens')] = 0
+    input_tokens: Annotated[
+        int | None, Field(ge=0, le=1000000000000, title='Input Tokens')
+    ] = 0
     is_sidechain: Annotated[bool | None, Field(title='Is Sidechain')] = False
     native_model: Annotated[
         str, Field(max_length=200, min_length=1, title='Native Model')
     ]
-    output_tokens: Annotated[int | None, Field(ge=0, title='Output Tokens')] = 0
+    output_tokens: Annotated[
+        int | None, Field(ge=0, le=1000000000000, title='Output Tokens')
+    ] = 0
     project: Annotated[Project | None, Field(title='Project')] = None
     provenance: Annotated[Provenance | None, Field(validate_default=True)] = cast(
         'Provenance | None', 'local_estimate'
@@ -1827,6 +1927,15 @@ class TokemetryServerApiSchemasQueryCostResponse(BaseModel):
     subscription_monthly_usd: Annotated[
         float | None, Field(title='Subscription Monthly Usd')
     ]
+    subscription_value_multiple: Annotated[
+        float | None, Field(title='Subscription Value Multiple')
+    ] = None
+    subscription_value_usd: Annotated[
+        str | None,
+        Field(
+            pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Subscription Value Usd'
+        ),
+    ] = '0'
     total_cost_usd: Annotated[
         str, Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Total Cost Usd')
     ]
@@ -1838,6 +1947,9 @@ class TokemetryServerApiSchemasQuerySessionOut(BaseModel):
     Aggregated session summary.
     """
 
+    actual_spend_usd: Annotated[
+        ActualSpendUsd | None, Field(title='Actual Spend Usd')
+    ] = None
     cost_usd: Annotated[CostUsd | None, Field(title='Cost Usd')]
     last_at: Annotated[str, Field(title='Last At')]
     machine: Annotated[str | None, Field(title='Machine')]
@@ -1846,6 +1958,9 @@ class TokemetryServerApiSchemasQuerySessionOut(BaseModel):
     provider: Annotated[str, Field(title='Provider')]
     session_id: Annotated[str, Field(title='Session Id')]
     started_at: Annotated[str, Field(title='Started At')]
+    subscription_value_usd: Annotated[
+        SubscriptionValueUsd | None, Field(title='Subscription Value Usd')
+    ] = None
     total_tokens: Annotated[int, Field(title='Total Tokens')]
 
 
@@ -1881,6 +1996,9 @@ class TokemetryServerApiV2SchemasSessionOut(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
+    actual_spend_usd: Annotated[
+        ActualSpendUsd | None, Field(title='Actual Spend Usd')
+    ] = None
     attempt_count: Annotated[int, Field(title='Attempt Count')]
     cost_usd: Annotated[CostUsd | None, Field(title='Cost Usd')]
     primary_project: Annotated[str | None, Field(title='Primary Project')] = None
@@ -1888,9 +2006,13 @@ class TokemetryServerApiV2SchemasSessionOut(BaseModel):
     scoped_id: Annotated[str, Field(title='Scoped Id')]
     session_id: Annotated[str, Field(title='Session Id')]
     source: Annotated[str, Field(title='Source')]
+    subscription_value_usd: Annotated[
+        SubscriptionValueUsd | None, Field(title='Subscription Value Usd')
+    ] = None
     total_tokens: Annotated[int, Field(title='Total Tokens')]
     ts_first: Annotated[str | None, Field(title='Ts First')]
     ts_last: Annotated[str | None, Field(title='Ts Last')]
+    unpriced_event_count: Annotated[int | None, Field(title='Unpriced Event Count')] = 0
 
 
 class TokemetryServerApiV2SchemasUsageResponse(BaseModel):
@@ -2198,6 +2320,9 @@ class TodaySummary(BaseModel):
 
     by_model: Annotated[list[UsageBucketOut], Field(title='By Model')]
     cost_usd: Annotated[CostUsd | None, Field(title='Cost Usd')]
+    subscription_value_usd: Annotated[
+        SubscriptionValueUsd | None, Field(title='Subscription Value Usd')
+    ] = None
     total_tokens: Annotated[int, Field(title='Total Tokens')]
 
 
@@ -2227,14 +2352,15 @@ class UsageEventV2(BaseModel):
         Field(
             description='Input tokens served from the prompt cache. These are not part of input_tokens.',
             ge=0,
+            le=1000000000000,
             title='Cache Read Tokens',
         ),
     ] = 0
     cache_write_long_tokens: Annotated[
-        int | None, Field(ge=0, title='Cache Write Long Tokens')
+        int | None, Field(ge=0, le=1000000000000, title='Cache Write Long Tokens')
     ] = 0
     cache_write_short_tokens: Annotated[
-        int | None, Field(ge=0, title='Cache Write Short Tokens')
+        int | None, Field(ge=0, le=1000000000000, title='Cache Write Short Tokens')
     ] = 0
     dimensions: Annotated[dict[str, str] | None, Field(title='Dimensions')] = None
     environment: Annotated[str | None, Field(title='Environment')] = None
@@ -2248,6 +2374,7 @@ class UsageEventV2(BaseModel):
         Field(
             description='Input tokens excluding cache reads and cache writes. Each counter is priced separately, so for providers that report cached tokens inside the prompt count (OpenAI-format), send prompt tokens minus cached tokens.',
             ge=0,
+            le=1000000000000,
             title='Input Tokens',
         ),
     ] = 0
@@ -2259,7 +2386,9 @@ class UsageEventV2(BaseModel):
         ObservedCost | ObservedCost1 | None, Field(title='Observed Cost')
     ] = None
     outcome: Annotated[str | None, Field(title='Outcome')] = None
-    output_tokens: Annotated[int | None, Field(ge=0, title='Output Tokens')] = 0
+    output_tokens: Annotated[
+        int | None, Field(ge=0, le=1000000000000, title='Output Tokens')
+    ] = 0
     parent_span_id: Annotated[str | None, Field(title='Parent Span Id')] = None
     project: Annotated[str | None, Field(title='Project')] = None
     provenance: Annotated[Provenance | None, Field(validate_default=True)] = cast(
@@ -2272,7 +2401,9 @@ class UsageEventV2(BaseModel):
     provider_response_id: Annotated[str | None, Field(title='Provider Response Id')] = (
         None
     )
-    reasoning_tokens: Annotated[int | None, Field(ge=0, title='Reasoning Tokens')] = 0
+    reasoning_tokens: Annotated[
+        int | None, Field(ge=0, le=1000000000000, title='Reasoning Tokens')
+    ] = 0
     requested_model: Annotated[str | None, Field(title='Requested Model')] = None
     routed_model: Annotated[str | None, Field(title='Routed Model')] = None
     routing: Routing | None = None

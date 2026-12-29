@@ -2,9 +2,19 @@
 import DocsLayout from "../layouts/DocsLayout.astro";
 ---
 
-<DocsLayout title="Changelog" description="Release notes will appear here as tokemetry reaches installable milestones.">
-  <h2>Unreleased</h2>
-  <p>
-    Initial public website, brand system, and project positioning are in place. Collector, server, dashboard, and deployment packaging are still moving toward the first self-hosted release.
-  </p>
+<DocsLayout title="Changelog" description="What changed in each release of tokemetry.">
+  <h2>0.2.0</h2>
+  <p><strong>Prices without work.</strong> The server brings a price list, compares it with the public one every day, and prices usage that waited. Prices you enter yourself are never replaced. A subscription is recognized by itself when a collector reports its limits.</p>
+  <p><strong>Every provider alike.</strong> Names of providers, models and limit windows, the forecast, the default alerts and the report no longer assume Claude. Requests, sessions and reports show API spend and subscription value.</p>
+  <p><strong>OpenTelemetry.</strong> Failed calls are stored as failed, gzip is accepted, and current GenAI attribute names are understood.</p>
+  <p><strong>Postgres.</strong> A backup can be restored over a running database, and the first report of a new computer no longer fails.</p>
+  <p><strong>To know when upgrading.</strong> The server now downloads a price list from GitHub once a day (TOKEMETRY_PRICE_UPDATES_ENABLED=false turns it off). Usage from collectors is filed under the source name "collector". Alert titles name provider and window.</p>
+
+  <h2>0.1.0</h2>
+  <p><strong>Server.</strong> A Docker setup with one container and SQLite, scheduled backups and a backup command. The image is small, pinned, unprivileged and built for amd64 and arm64. Uploads no longer wait for the cost worker.</p>
+  <p><strong>Totals.</strong> Daily rollups are replaced, not only added to, so an event that changes its billing mode, machine or day no longer counts twice. Events that change after they were priced are priced again. Days that retention has purged keep their rollups.</p>
+  <p><strong>Collector.</strong> Installers for Linux, Windows and macOS that upgrade in place, update an existing config and uninstall. On Windows they need no administrator rights. <code>--check</code> asks the server whether it accepts the token.</p>
+  <p><strong>Security.</strong> Request bodies are bounded and only read from callers with a token. Tokens can only upload by default. Alert, channel and price changes need admin scopes. The live stream takes no token in its address. Dependencies are checked against OSV.</p>
+  <p><strong>Pricing.</strong> LiteLLM prices are imported for Together, OpenRouter, DeepSeek, Perplexity and xAI. A cache price that LiteLLM does not state stays unpriced.</p>
+  <p><strong>Breaking.</strong> A token created without scopes can only upload. Alert, channel and price changes need <code>admin:alerts</code> and <code>admin:pricing</code>. The live stream takes the token as its first message. <code>/docs</code> and <code>/redoc</code> are off.</p>
 </DocsLayout>

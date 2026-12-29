@@ -96,10 +96,9 @@ export function utilizationStatus(
   return 'good';
 }
 
-// The seed labels for the Anthropic windows. These stay as the fallback so a
-// pure-Anthropic deployment renders identically until the provider window
-// registry (Task 69) supplies labels; a caller may pass a registry-derived map
-// to override or extend them for other providers (FR-UI-010/014).
+// Fallback labels for the time before the provider window registry has loaded.
+// The labels of every provider come from the registry; pass its map
+// (FR-UI-010/014).
 const WINDOW_LABELS: Record<string, string> = {
   five_hour: '5-hour block',
   seven_day: 'Weekly',
@@ -144,25 +143,63 @@ export function timeAgo(iso: string, now: Date = new Date()): string {
   return `${Math.floor(mins / 1440)}d ago`;
 }
 
-/** Humanize a model id ("claude-opus-4-8-20260101" -> "Opus 4.8"). */
+// Model families whose ids are a brand followed by version and variant words.
+// The value is the brand's own spelling; 'GPT' and 'GLM' join the next word
+// with a dash ("GPT-5"), the others with a space ("Gemini 2.5").
+const MODEL_BRANDS: Record<string, string> = {
+  deepseek: 'DeepSeek',
+  gemini: 'Gemini',
+  glm: 'GLM',
+  gpt: 'GPT',
+  grok: 'Grok',
+  kimi: 'Kimi',
+  llama: 'Llama',
+  mistral: 'Mistral',
+  sonar: 'Sonar',
+};
+const DASHED_BRANDS = new Set(['GPT', 'GLM']);
+
+/** One word of a model id: "flash" -> "Flash", "v4" -> "V4", "120b" -> "120B". */
+function modelWord(word: string): string {
+  if (/^\d+b$/.test(word) || word === 'oss') return word.toUpperCase();
+  return word[0].toUpperCase() + word.slice(1);
+}
+
+/** "opus-4-8" -> "Opus 4.8" and the older "3-7-sonnet" -> "Sonnet 3.7". */
+function claudeLabel(rest: string): string | null {
+  const match =
+    rest.match(/^(?<family>[a-z]+)-(?<version>\d+(?:-\d+)*)$/) ??
+    rest.match(/^(?<version>\d+(?:-\d+)*)-(?<family>[a-z]+)$/);
+  if (!match?.groups) return null;
+  const { family, version } = match.groups;
+  return `${modelWord(family)} ${version.replace(/-/g, '.')}`;
+}
+
+/**
+ * Humanize a model id of any provider ("gemini-2.5-flash" -> "Gemini 2.5
+ * Flash", "claude-opus-4-8-20260101" -> "Opus 4.8").
+ *
+ * An id of an unknown family, or one with a vendor path ("openai/gpt-5" on a
+ * platform that resells models), is shown as it is rather than guessed.
+ */
 export function modelLabel(id: string): string {
-  let s = id.replace(/^.*anthropic\./, '').replace(/^claude-/, '');
-  // Strip the bedrock version suffix (-v1:0) before the date (-YYYYMMDD),
-  // otherwise the date is left dangling at the end.
-  s = s.replace(/-v\d+:\d+$/, '').replace(/-\d{8}$/, '');
-  // Modern order: family-version (e.g. "opus-4-8" -> "Opus 4.8").
-  const modern = s.match(/^([a-z]+)-(\d+(?:-\d+)*)$/);
-  if (modern) {
-    const family = modern[1][0].toUpperCase() + modern[1].slice(1);
-    return `${family} ${modern[2].replace(/-/g, '.')}`;
+  // Drop the region and vendor of a Bedrock id, its version suffix (-v1:0),
+  // and then the release date (-YYYYMMDD).
+  const bare = id
+    .replace(/^.*anthropic\./, '')
+    .replace(/-v\d+:\d+$/, '')
+    .replace(/-\d{8}$/, '');
+  if (bare.startsWith('claude-')) {
+    return claudeLabel(bare.slice('claude-'.length)) ?? id;
   }
-  // Legacy 3.x order: version-family (e.g. "3-7-sonnet" -> "Sonnet 3.7").
-  const legacy = s.match(/^(\d+(?:-\d+)*)-([a-z]+)$/);
-  if (legacy) {
-    const family = legacy[2][0].toUpperCase() + legacy[2].slice(1);
-    return `${family} ${legacy[1].replace(/-/g, '.')}`;
-  }
-  return id;
+  // A dated snapshot (-YYYY-MM-DD) can have its own price: keep the date.
+  const dated = bare.match(/^(.+)-(\d{4}-\d{2}-\d{2})$/);
+  const [head, ...rest] = (dated ? dated[1] : bare).split('-');
+  const brand = MODEL_BRANDS[head];
+  if (!brand || rest.length === 0 || rest.includes('')) return id;
+  const words = rest.map(modelWord).join(' ');
+  const label = `${brand}${DASHED_BRANDS.has(brand) ? '-' : ' '}${words}`;
+  return dated ? `${label} (${dated[2]})` : label;
 }
 
 interface TokenBucket {

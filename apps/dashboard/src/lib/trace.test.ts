@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   attemptSummary,
+  attemptTokens,
   failureRateBy,
   latencyValues,
   orderAttempts,
@@ -29,6 +30,9 @@ function attempt(overrides: Partial<AttemptV2> = {}): AttemptV2 {
     cache_write_long_tokens: 0,
     reasoning_tokens: 0,
     cost_usd: null,
+    actual_spend_usd: null,
+    subscription_value_usd: null,
+    cost_status: null,
     ...overrides,
   };
 }
@@ -72,6 +76,20 @@ describe('failureRateBy', () => {
     expect(byKey.openai.rate).toBe(1);
     // Worst rate first.
     expect(stats[0].key).toBe('openai');
+  });
+});
+
+describe('attemptTokens', () => {
+  it('counts cached and reasoning tokens too', () => {
+    const all = attempt({
+      input_tokens: 1,
+      output_tokens: 2,
+      cache_read_tokens: 4,
+      cache_write_short_tokens: 8,
+      cache_write_long_tokens: 16,
+      reasoning_tokens: 32,
+    });
+    expect(attemptTokens(all)).toBe(63);
   });
 });
 

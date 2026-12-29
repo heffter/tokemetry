@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from tokemetry_server.services.report import (
     DimensionRow,
@@ -32,6 +33,8 @@ def _report() -> Report:
         session_count=50,
         machine_count=2,
         top_models=[("claude-opus-4-8", 0.6)],
+        actual_spend_usd=Decimal("12.5"),
+        subscription_value_usd=Decimal("1234.5"),
     )
     project = DimensionRow(
         name="tokemetry",
@@ -80,6 +83,8 @@ class _FakeSession:
     project: str | None
     message_count: int
     total_tokens: int
+    actual_spend_usd: Decimal | None = Decimal("0.25")
+    subscription_value_usd: Decimal | None = None
 
 
 @dataclass
@@ -90,13 +95,19 @@ class _FakeAnomaly:
     severity_score: float
     total_tokens: int
     cache_hit_rate: float
+    actual_spend_usd: float | None = None
+    subscription_value_usd: float | None = 7.5
 
 
 def test_compact_export_embeds_prompt_and_tables() -> None:
     md = render_report_markdown(_report(), size="compact")
-    # The embedded analysis prompt and its Max-subscription framing.
+    # The embedded analysis prompt speaks to users of every provider and tool.
     assert "## Your task" in md
-    assert "Max subscription" in md
+    assert "Claude Max" not in md and "Claude Code" not in md
+    # API spend and subscription value stand apart, without a sum.
+    assert "| API spend | $12.50 |" in md
+    assert "| Subscription value | $1,234.50 |" in md
+    assert "1,247.00" not in md
     assert "Cache-hit-rate >= 85%" in md
     # The data dictionary and all core tables.
     assert "## Data dictionary" in md
@@ -145,6 +156,8 @@ def test_full_export_embeds_sessions_and_anomalies() -> None:
     assert "## Top sessions" in md
     assert "## Anomalies" in md
     assert "10x tokens vs baseline" in md
+    assert "| 5.0M | - | $7.50 | 20% |" in md
+    assert "| 120.0k | $0.25 | - |" in md
     # The session table is capped at FULL_SESSION_LIMIT rows. Scope the count to
     # the "Top sessions" section so the anomaly table's session id is excluded.
     sessions_block = md.split("## Top sessions", 1)[1].split("## Anomalies", 1)[0]

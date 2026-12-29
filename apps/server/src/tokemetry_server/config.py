@@ -28,6 +28,8 @@ class Settings(BaseSettings):
         env_prefix="TOKEMETRY_",
         env_file=".env",
         extra="ignore",
+        # Compose passes an unset variable as an empty one.
+        env_ignore_empty=True,
     )
 
     #: Async SQLAlchemy database URL. Defaults to a local SQLite file so the
@@ -84,6 +86,13 @@ class Settings(BaseSettings):
     retention_worker_interval_seconds: float = Field(default=3600.0, gt=0)
     #: Maximum rows deleted per category per retention sweep.
     retention_worker_batch_size: int = Field(default=5000, ge=1)
+
+    #: Keep the prices current: load the shipped list into a new server, and fetch
+    #: the public one (LiteLLM's, from GitHub) regularly. Off, prices only change
+    #: by hand, and the server makes no connection for them.
+    price_updates_enabled: bool = Field(default=True)
+    #: Hours between two checks of the public price list.
+    price_updates_interval_hours: float = Field(default=24.0, ge=1)
 
     #: Directory for scheduled copies of a SQLite database; unset disables them.
     #: Postgres deployments back up with ``deploy/backup.sh`` instead.

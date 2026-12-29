@@ -15,14 +15,17 @@ import { useAsync } from '@/composables/useAsync';
 import { useGlobalFilters } from '@/composables/useGlobalFilters';
 import { groupedBarOption } from '@/lib/charts';
 import { formatCost, formatDateTime, formatTokens } from '@/lib/format';
+import { costNote } from '@/lib/costs';
 import { knownModelIds, resolveModel } from '@/lib/modelRegistry';
 import {
+  attemptTokens,
   failureRateBy,
   latencyValues,
   orderAttempts,
   percentile,
 } from '@/lib/trace';
 import { dayEndIso, dayStartIso, presetRange } from '@/lib/filters';
+import { providerNamesFrom } from '@/lib/providers';
 import type { UsageFilter } from '@/lib/filters';
 import type { AttemptV2, ModelV2, ProviderV2, RequestV2 } from '@/api/types-v2';
 
@@ -49,10 +52,7 @@ const expanded = ref<string | null>(null);
 const chain = ref<AttemptV2[]>([]);
 
 const knownIds = computed(() => knownModelIds(models.value));
-const providerName = computed(() => {
-  const map = new Map(providers.value.map((p) => [p.id, p.display_name]));
-  return (id: string): string => map.get(id) ?? id;
-});
+const providerName = computed(() => providerNamesFrom(providers.value));
 const providerOptions = computed(() =>
   providers.value.map((p) => ({ value: p.id, label: p.display_name }))
 );
@@ -261,7 +261,8 @@ onMounted(() => {
                 <th class="num">Attempts</th>
                 <th class="num">Fallbacks</th>
                 <th class="num">Tokens</th>
-                <th class="num">Cost</th>
+                <th class="num">API spend</th>
+                <th class="num">Subscription value</th>
                 <th>Started</th>
               </tr>
             </thead>
@@ -289,14 +290,22 @@ onMounted(() => {
                   <td class="num tabular">
                     {{ formatTokens(req.total_tokens) }}
                   </td>
-                  <td class="num tabular">{{ formatCost(req.cost_usd) }}</td>
+                  <td class="num tabular">
+                    {{ formatCost(req.actual_spend_usd) }}
+                    <div v-if="costNote(req)" class="muted cost-note">
+                      {{ costNote(req) }}
+                    </div>
+                  </td>
+                  <td class="num tabular">
+                    {{ formatCost(req.subscription_value_usd) }}
+                  </td>
                   <td>{{ formatDateTime(req.ts_first) }}</td>
                 </tr>
                 <tr
                   v-if="expanded === req.logical_request_id"
                   class="chain-row"
                 >
-                  <td colspan="8">
+                  <td colspan="9">
                     <ol class="chain">
                       <li
                         v-for="(a, i) in chain"
@@ -321,10 +330,7 @@ onMounted(() => {
                           latencyText(a.latency_ms)
                         }}</span>
                         <span class="muted"
-                          >{{
-                            formatTokens(a.input_tokens + a.output_tokens)
-                          }}
-                          tok</span
+                          >{{ formatTokens(attemptTokens(a)) }} tok</span
                         >
                         <span
                           v-if="a.event_id === req.winning_attempt_id"
@@ -340,7 +346,7 @@ onMounted(() => {
                 </tr>
               </template>
               <tr v-if="requests.length === 0">
-                <td colspan="8" class="muted">No requests in this range.</td>
+                <td colspan="9" class="muted">No requests in this range.</td>
               </tr>
             </tbody>
           </table>
@@ -365,7 +371,8 @@ onMounted(() => {
                 <th>Outcome</th>
                 <th class="num">Latency</th>
                 <th class="num">Tokens</th>
-                <th class="num">Cost</th>
+                <th class="num">API spend</th>
+                <th class="num">Subscription value</th>
               </tr>
             </thead>
             <tbody>
@@ -379,12 +386,20 @@ onMounted(() => {
                 </td>
                 <td class="num tabular">{{ latencyText(a.latency_ms) }}</td>
                 <td class="num tabular">
-                  {{ formatTokens(a.input_tokens + a.output_tokens) }}
+                  {{ formatTokens(attemptTokens(a)) }}
                 </td>
-                <td class="num tabular">{{ formatCost(a.cost_usd) }}</td>
+                <td class="num tabular">
+                  {{ formatCost(a.actual_spend_usd) }}
+                  <div v-if="costNote(a)" class="muted cost-note">
+                    {{ costNote(a) }}
+                  </div>
+                </td>
+                <td class="num tabular">
+                  {{ formatCost(a.subscription_value_usd) }}
+                </td>
               </tr>
               <tr v-if="attempts.length === 0">
-                <td colspan="7" class="muted">No attempts in this range.</td>
+                <td colspan="8" class="muted">No attempts in this range.</td>
               </tr>
             </tbody>
           </table>
@@ -468,6 +483,9 @@ h3 {
 .data th.num,
 .data td.num {
   text-align: right;
+}
+.cost-note {
+  font-size: 0.72rem;
 }
 .row {
   cursor: pointer;

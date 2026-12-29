@@ -8,6 +8,7 @@ data (rows in ``alert_rules``); this module is the logic they select.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -26,6 +27,16 @@ from tokemetry_server.services.sources import (
     DEFAULT_STALE_SECONDS,
     SourceHealthService,
 )
+
+#: ``window_kind`` of a ``limit_pct`` rule that watches every limit window the
+#: server has readings of, whichever provider reports them.
+ANY_WINDOW = "*"
+
+#: The window of a ``limit_pct`` rule stored without one, as in the first version.
+_DEFAULT_WINDOW = "five_hour"
+
+#: A forecast that ended counts as good news only while readings keep coming.
+_FRESH_READING = timedelta(minutes=30)
 
 #: The token counters a burn-rate window sums (reasoning is excluded, matching
 #: analytics.token_burn_rate).
@@ -142,15 +153,18 @@ def _severity_for(value: float, warn: float, crit: float) -> str | None:
 async def _limit_pct(
     session: AsyncSession, rule: models.AlertRule, now: datetime
 ) -> AlertFinding | None:
-    """Fire when a limit window's utilization crosses a warn/crit threshold.
+    """Fire when one limit window's utilization crosses a warn/crit threshold.
+
+    A rule for every window goes through :func:`evaluate_limits` instead.
 
     Limit snapshots carry only a provider dimension, so a rule's ``provider``
     filter is honored here; the other dimensions do not apply to limit windows.
     """
     warn, crit = _warn_crit(rule, 80.0, 95.0)
-    window = rule.window_kind or "five_hour"
+    window = rule.window_kind or _DEFAULT_WINDOW
     filters = filters_from_config(rule.config)
     scoped = ["provider"] if filters.provider else []
+    name = await _limit_names(session)
     for snapshot in await analytics.current_limits(session, now):
         if snapshot.window_kind != window:
             continue
@@ -160,11 +174,16 @@ async def _limit_pct(
         severity = _severity_for(pct, warn, crit)
         if severity is not None:
             crossed = crit if severity == "critical" else warn
+            body = f"Utilization {pct:.1f}% has crossed the {crossed:.0f}% threshold."
+            left = (await _runs_out_in(session, now)).get((snapshot.provider, window))
+            if left is not None:
+                body += f" At the current pace it runs out in {_duration(left)}."
             return AlertFinding(
                 severity=severity,
-                title=f"{window} at {pct:.0f}%",
-                body=f"Utilization {pct:.1f}% has crossed the {crossed:.0f}% threshold.",
+                title=f"{name(snapshot.provider, window)} at {pct:.0f}%",
+                body=body,
                 context={
+                    "provider": snapshot.provider,
                     "window_kind": window,
                     "utilization_pct": pct,
                     "scoped_dimensions": scoped,
@@ -173,30 +192,251 @@ async def _limit_pct(
     return None
 
 
-async def _predicted_exhaustion(
-    session: AsyncSession, rule: models.AlertRule, now: datetime
-) -> AlertFinding | None:
-    """Fire when the 5-hour window is predicted to exhaust before its reset."""
-    prediction = await analytics.predict_exhaustion(session, now=now)
-    if prediction is None or prediction.predicted_exhaustion_at is None:
-        return None
-    if prediction.resets_at is None:
-        return None
-    if prediction.predicted_exhaustion_at < prediction.resets_at:
-        return AlertFinding(
-            severity="warning",
-            title="Predicted to hit the limit before reset",
-            body=(
-                f"At the current pace the 5-hour block reaches 100% at "
-                f"{prediction.predicted_exhaustion_at:%H:%M}, before it resets at "
-                f"{prediction.resets_at:%H:%M}."
-            ),
-            context={
-                "predicted_exhaustion_at": prediction.predicted_exhaustion_at.isoformat(),
-                "resets_at": prediction.resets_at.isoformat(),
-            },
+def window_key(provider: str, window_kind: str) -> str:
+    """The entity key of one limit window; stable, and the same on every machine."""
+    return f"{provider}|{window_kind}"
+
+
+async def _limit_names(session: AsyncSession) -> Callable[[str, str], str]:
+    """Name a limit in words, from the provider registry: "OpenAI: Primary limit"."""
+    rows = (await session.execute(select(models.Provider))).scalars().all()
+    providers = {row.id: row.display_name for row in rows}
+    windows = {
+        (row.id, window.get("kind")): window.get("label")
+        for row in rows
+        for window in row.windows or []
+    }
+
+    def name(provider: str, window_kind: str) -> str:
+        label = windows.get((provider, window_kind)) or window_kind
+        return f"{providers.get(provider, provider)}: {label}"
+
+    return name
+
+
+def _duration(delta: timedelta) -> str:
+    """A time span in its two largest units: "1d 9h", "2h 10m", "12m"."""
+    minutes = max(0, int(delta.total_seconds() // 60))
+    days, hours = minutes // 1440, minutes % 1440 // 60
+    if days:
+        return f"{days}d {hours}h"
+    return f"{hours}h {minutes % 60}m" if hours else f"{minutes}m"
+
+
+async def _live_limits(
+    session: AsyncSession, now: datetime
+) -> dict[tuple[str, str], models.LimitSnapshot]:
+    """The current reading of every limit window, one per provider and window.
+
+    Several machines report the same limit, so they count as one here. A reading
+    whose window has reset since says nothing about the new one and is left out,
+    and so are per-minute windows, which fill up and empty all the time.
+    """
+    live: dict[tuple[str, str], models.LimitSnapshot] = {}
+    for snapshot in await analytics.current_limits(session, now):
+        if snapshot.window_kind in analytics.SHORT_WINDOWS:
+            continue
+        if snapshot.resets_at is not None and _as_utc(snapshot.resets_at) <= now:
+            continue
+        window = (snapshot.provider, snapshot.window_kind)
+        known = live.get(window)
+        if known is None or snapshot.utilization_pct > known.utilization_pct:
+            live[window] = snapshot
+    return live
+
+
+async def _windows_with_own_rule(
+    session: AsyncSession, windows: Iterable[tuple[str, str]]
+) -> set[tuple[str, str]]:
+    """Those of ``windows`` that an enabled rule for one window already watches."""
+    rules = (
+        await session.execute(
+            select(models.AlertRule).where(
+                models.AlertRule.enabled.is_(True), models.AlertRule.kind == "limit_pct"
+            )
         )
-    return None
+    ).scalars()
+    own = [
+        (rule.window_kind or _DEFAULT_WINDOW, filters_from_config(rule.config).provider)
+        for rule in rules
+        if rule.window_kind != ANY_WINDOW
+    ]
+    return {
+        (provider, window)
+        for provider, window in windows
+        if any(kind == window and (not only or provider in only) for kind, only in own)
+    }
+
+
+async def _announced_by_a_limit_rule(
+    session: AsyncSession,
+    rule: models.AlertRule,
+    live: Mapping[tuple[str, str], models.LimitSnapshot],
+) -> set[tuple[str, str]]:
+    """The windows for which a ``limit_pct`` rule already notifies.
+
+    Its message says when the limit runs out, so a forecast of ``rule`` would be a
+    second message about the same thing. Only a rule that reaches every channel of
+    ``rule``, at the same hours, can speak for it.
+    """
+    rules = (
+        await session.execute(
+            select(models.AlertRule).where(
+                models.AlertRule.enabled.is_(True), models.AlertRule.kind == "limit_pct"
+            )
+        )
+    ).scalars()
+    announced: set[tuple[str, str]] = set()
+    for other in rules:
+        if not set(rule.channels or []) <= set(other.channels or []):
+            continue
+        if other.quiet_hours and other.quiet_hours != rule.quiet_hours:
+            continue
+        only = filters_from_config(other.config).provider
+        watched = other.window_kind or _DEFAULT_WINDOW
+        warn, _ = _warn_crit(other, 80.0, 95.0)
+        announced |= {
+            (provider, window)
+            for (provider, window), snapshot in live.items()
+            if watched in (ANY_WINDOW, window)
+            and (not only or provider in only)
+            and float(snapshot.utilization_pct) >= warn
+        }
+    return announced
+
+
+async def _runs_out_in(session: AsyncSession, now: datetime) -> dict[tuple[str, str], timedelta]:
+    """How long each window lasts at the current pace, if not until its reset."""
+    left: dict[tuple[str, str], timedelta] = {}
+    for forecast in await analytics.forecast_exhaustions(session, now):
+        if forecast.predicted_exhaustion_at is not None:
+            window = (forecast.stream.provider, forecast.stream.window_kind)
+            left.setdefault(window, forecast.predicted_exhaustion_at - now)
+    return left
+
+
+async def evaluate_limits(
+    session: AsyncSession, rule: models.AlertRule, now: datetime
+) -> list[EntityFinding]:
+    """One finding per limit window, of any provider, that is above the threshold.
+
+    For a ``limit_pct`` rule with the window :data:`ANY_WINDOW`. A window that has
+    a rule of its own is left to that rule, so nobody is told twice.
+    """
+    warn, crit = _warn_crit(rule, 80.0, 95.0)
+    only = filters_from_config(rule.config).provider
+    live = await _live_limits(session, now)
+    own = await _windows_with_own_rule(session, live)
+    runs_out = await _runs_out_in(session, now)
+    name = await _limit_names(session)
+    findings: list[EntityFinding] = []
+    for (provider, window), snapshot in sorted(live.items()):
+        pct = float(snapshot.utilization_pct)
+        severity = _severity_for(pct, warn, crit)
+        if severity is None or (provider, window) in own or (only and provider not in only):
+            continue
+        body = f"{pct:.1f}% of this limit is used."
+        if snapshot.resets_at is not None:
+            body += f" It resets in {_duration(_as_utc(snapshot.resets_at) - now)}."
+        if (provider, window) in runs_out:
+            body += f" At the current pace it runs out in {_duration(runs_out[provider, window])}."
+        findings.append(
+            EntityFinding(
+                key=window_key(provider, window),
+                finding=AlertFinding(
+                    severity=severity,
+                    title=f"{name(provider, window)} at {pct:.0f}%",
+                    body=body,
+                    context={
+                        "provider": provider,
+                        "window_kind": window,
+                        "utilization_pct": pct,
+                        "scoped_dimensions": ["provider"] if only else [],
+                    },
+                ),
+            )
+        )
+    return findings
+
+
+async def evaluate_predictions(
+    session: AsyncSession, rule: models.AlertRule, now: datetime
+) -> list[EntityFinding]:
+    """One finding per limit window that will run out before it resets.
+
+    Watches the windows of every provider; ``window_kind`` and the provider
+    filter of the rule narrow that down. A window that a ``limit_pct`` rule already
+    announces is left to that rule.
+    """
+    only = filters_from_config(rule.config).provider
+    announced = await _announced_by_a_limit_rule(session, rule, await _live_limits(session, now))
+    name = await _limit_names(session)
+    findings: dict[str, EntityFinding] = {}
+    for forecast in await analytics.forecast_exhaustions(session, now):
+        provider, window = forecast.stream.provider, forecast.stream.window_kind
+        key = window_key(provider, window)
+        runs_out = forecast.predicted_exhaustion_at
+        # Sorted by time: of several machines, the first forecast is the earliest.
+        if runs_out is None or key in findings or (only and provider not in only):
+            continue
+        if rule.window_kind not in (None, ANY_WINDOW, window) or (provider, window) in announced:
+            continue
+        body = (
+            f"At the current pace this limit runs out in {_duration(runs_out - now)}. "
+            f"{forecast.utilization_pct:.0f}% is used."
+        )
+        context: dict[str, Any] = {
+            "provider": provider,
+            "window_kind": window,
+            "predicted_exhaustion_at": runs_out.isoformat(),
+            "scoped_dimensions": ["provider"] if only else [],
+        }
+        if forecast.resets_at is not None:
+            body += f" That is before it resets in {_duration(forecast.resets_at - now)}."
+            context["resets_at"] = forecast.resets_at.isoformat()
+        findings[key] = EntityFinding(
+            key=key,
+            finding=AlertFinding(
+                severity="warning",
+                title=f"{name(provider, window)} will run out early",
+                body=body,
+                context=context,
+            ),
+        )
+    return list(findings.values())
+
+
+async def resolved_window(
+    session: AsyncSession, rule: models.AlertRule, key: str, now: datetime
+) -> AlertFinding | None:
+    """The recovery notice for a window, or None when there is no good news.
+
+    None when nobody reports the window any more, when another rule took it over,
+    or when a forecast ended because the limit is used up or its readings stopped.
+    """
+    provider, _, window = key.partition("|")
+    live = await _live_limits(session, now)
+    snapshot = live.get((provider, window))
+    if snapshot is None:
+        return None
+    pct = float(snapshot.utilization_pct)
+    if rule.kind == "limit_pct":
+        if await _windows_with_own_rule(session, [(provider, window)]):
+            return None
+        body = f"{pct:.0f}% of this limit is used now."
+    else:
+        if pct >= 100 or now - _as_utc(snapshot.ts) > _FRESH_READING:
+            return None
+        if (provider, window) in await _announced_by_a_limit_rule(session, rule, live):
+            return None
+        body = f"This limit no longer runs out before it resets. {pct:.0f}% is used now."
+    name = (await _limit_names(session))(provider, window)
+    return AlertFinding(
+        severity="info",
+        title=f"Resolved: {name}",
+        body=body,
+        context={"resolved": True, "provider": provider, "window_kind": window},
+    )
 
 
 async def _burn_rate(
@@ -770,7 +1010,6 @@ async def _fallback_rate(
 #: Rule kind to single-finding evaluator.
 EVALUATORS = {
     "limit_pct": _limit_pct,
-    "predicted_exhaustion": _predicted_exhaustion,
     "burn_rate": _burn_rate,
     "collector_stale": _collector_stale,
     "unpriced_events": _unpriced_events,
@@ -782,9 +1021,9 @@ EVALUATORS = {
 
 #: Rule kinds that fire one finding per entity, tracked with per-entity state.
 #: These are dispatched by the engine to their own per-entity entrypoints
-#: (``evaluate_stale_sources``, ``evaluate_schema_drift``), never through
-#: :data:`EVALUATORS`.
-GROUPED_EVALUATOR_KINDS = frozenset({"stale_source", "schema_drift"})
+#: (``evaluate_stale_sources``, ``evaluate_schema_drift``,
+#: ``evaluate_predictions``), never through :data:`EVALUATORS`.
+GROUPED_EVALUATOR_KINDS = frozenset({"stale_source", "schema_drift", "predicted_exhaustion"})
 
 #: Every valid rule kind (single-finding and grouped), for API validation.
 ALL_EVALUATOR_KINDS = frozenset(EVALUATORS) | GROUPED_EVALUATOR_KINDS
@@ -793,6 +1032,18 @@ ALL_EVALUATOR_KINDS = frozenset(EVALUATORS) | GROUPED_EVALUATOR_KINDS
 def is_grouped_kind(kind: str) -> bool:
     """Whether a rule kind fires one finding per entity (grouped state machine)."""
     return kind in GROUPED_EVALUATOR_KINDS
+
+
+def is_grouped(rule: models.AlertRule) -> bool:
+    """Whether this rule fires one finding per entity, for example per window."""
+    return is_grouped_kind(rule.kind) or (
+        rule.kind == "limit_pct" and rule.window_kind == ANY_WINDOW
+    )
+
+
+def watches_windows(rule: models.AlertRule) -> bool:
+    """Whether the entities of a grouped rule are limit windows, not sources."""
+    return rule.kind in ("limit_pct", "predicted_exhaustion")
 
 
 async def evaluate_rule(

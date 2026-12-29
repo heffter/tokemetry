@@ -10,10 +10,11 @@ import { computed, onMounted, ref } from 'vue';
 import AsyncState from '@/components/AsyncState.vue';
 import { useClient } from '@/composables/useApi';
 import { useAsync } from '@/composables/useAsync';
-import { formatCost } from '@/lib/format';
+import { formatCost, timeAgo } from '@/lib/format';
 import { presetRange } from '@/lib/filters';
 import type {
   ImportResponse,
+  PriceUpdatesV2,
   RateCardCreate,
   RateCardV2,
   UnknownModelReportRow,
@@ -32,18 +33,32 @@ function blankCard(): RateCardCreate {
   return {
     provider: '',
     native_model: '',
-    unit_type: 'input',
+    unit_type: 'input_token',
     effective_from: presetRange('today').to,
     unit_price: '',
     mode: 'realtime',
     source: 'manual',
-    priority: 0,
+    // Above every listed price, so that it decides.
+    priority: 200,
     override: false,
   };
 }
 const createForm = ref<RateCardCreate>(blankCard());
 
 const importDiff = ref<ImportResponse | null>(null);
+const priceUpdates = ref<PriceUpdatesV2 | null>(null);
+const updatesNote = computed(() => {
+  const u = priceUpdates.value;
+  if (!u) return '';
+  if (!u.enabled) {
+    return 'Automatic price updates are switched off on this server.';
+  }
+  const checked = u.checked_at
+    ? `last checked ${timeAgo(u.checked_at)}`
+    : 'the first check comes shortly after the start';
+  const changed = u.changed_at ? `, last change ${timeAgo(u.changed_at)}` : '';
+  return `Prices update by themselves: ${checked}${changed}. A price that you enter here is never replaced.`;
+});
 const reprice = ref({ start: '', end: '', provider: '', native_model: '' });
 
 function note(message: string): void {
@@ -62,11 +77,13 @@ async function refreshCards(): Promise<void> {
 async function load(): Promise<void> {
   await run(async () => {
     const client = useClient();
-    const [cards, up, um] = await Promise.all([
+    const [cards, up, um, updates] = await Promise.all([
       client.v2Pricing(),
       client.v2UnpricedReport().catch(() => []),
       client.v2UnknownModelsReport().catch(() => []),
+      client.v2PriceUpdates().catch(() => null),
     ]);
+    priceUpdates.value = updates;
     rateCards.value = cards;
     unpriced.value = up;
     unknownModels.value = um;
@@ -190,6 +207,26 @@ function fmtRange(card: RateCardV2): string {
   return `${card.effective_from} → ${card.effective_to ?? 'open'}`;
 }
 
+// The list has thousands of cards: show the ones asked for, and not all at once.
+const MAX_SHOWN = 200;
+const cardSearch = ref('');
+const foundCards = computed(() => {
+  const words = cardSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+  return sortedCards.value.filter((c) => {
+    const text =
+      `${c.provider} ${c.native_model} ${c.unit_type} ${c.source}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+});
+const shownCards = computed(() => foundCards.value.slice(0, MAX_SHOWN));
+
+/** USD for a million tokens, the way providers list it; other units as stored. */
+function listPrice(c: RateCardV2): string {
+  return c.unit_type.endsWith('_token')
+    ? `${formatCost(String(Number(c.unit_price) * 1e6))} / 1M`
+    : formatCost(c.unit_price);
+}
+
 const sortedCards = computed(() =>
   [...rateCards.value].sort(
     (a, b) =>
@@ -262,7 +299,14 @@ onMounted(() => {
       <section class="card">
         <div class="head">
           <h3>Rate cards</h3>
-          <span class="muted small">{{ sortedCards.length }} cards</span>
+          <input
+            v-model="cardSearch"
+            placeholder="search, e.g. openai gpt-5"
+            aria-label="Search rate cards"
+          />
+          <span class="muted small"
+            >{{ shownCards.length }} of {{ foundCards.length }} cards</span
+          >
         </div>
         <table>
           <thead>
@@ -279,11 +323,11 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="c in sortedCards" :key="c.id">
+            <tr v-for="c in shownCards" :key="c.id">
               <td>{{ c.provider }}</td>
               <td class="mono">{{ c.native_model }}</td>
               <td>{{ c.unit_type }}</td>
-              <td class="num tabular">{{ formatCost(c.unit_price) }}</td>
+              <td class="num tabular">{{ listPrice(c) }}</td>
               <td>{{ fmtRange(c) }}</td>
               <td class="muted">
                 {{ c.service_tier ?? '—' }} / {{ c.mode
@@ -306,19 +350,18 @@ onMounted(() => {
                 </button>
               </td>
             </tr>
-            <tr v-if="sortedCards.length === 0">
-              <td colspan="9" class="muted">No rate cards yet.</td>
+            <tr v-if="shownCards.length === 0">
+              <td colspan="9" class="muted">No rate card found.</td>
             </tr>
           </tbody>
         </table>
       </section>
 
       <section class="card">
-        <h3>Import prices (LiteLLM + curated)</h3>
+        <h3>Price updates (LiteLLM + curated)</h3>
+        <p v-if="updatesNote" class="muted small">{{ updatesNote }}</p>
         <div class="actions">
-          <button :disabled="busy" @click="previewImport">
-            Preview import
-          </button>
+          <button :disabled="busy" @click="previewImport">Check now</button>
           <button
             v-if="importDiff"
             class="primary"

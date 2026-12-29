@@ -18,9 +18,7 @@ from query traffic (FR-INGEST-015).
 
 from __future__ import annotations
 
-import json
 import math
-import zlib
 from collections.abc import Awaitable, Callable
 from typing import Any, NoReturn
 
@@ -44,6 +42,7 @@ from tokemetry_server.api.auth import (
     require_scopes,
 )
 from tokemetry_server.api.deps import get_session
+from tokemetry_server.api.request_body import read_json_object
 from tokemetry_server.api.v2.schemas import (
     IngestEventsResponse,
     MetaIngestResponse,
@@ -93,32 +92,6 @@ def _privacy_validator(settings: Settings) -> PrivacyValidator:
             max_json_depth=settings.privacy_max_json_depth,
         )
     )
-
-
-async def _load_body(request: Request, max_bytes: int) -> dict[str, Any]:
-    """Read, gunzip if needed, size-check, and parse the JSON request body."""
-    raw = await request.body()
-    if "gzip" in request.headers.get("Content-Encoding", "").lower():
-        # Unpack no further than the limit: a few KB can hold gigabytes.
-        unpacker = zlib.decompressobj(wbits=zlib.MAX_WBITS | 16)
-        try:
-            raw = unpacker.decompress(raw, max_bytes + 1)
-        except zlib.error as exc:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid gzip body") from exc
-        if len(raw) <= max_bytes and (not unpacker.eof or unpacker.unused_data):
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid gzip body")
-    if len(raw) > max_bytes:
-        raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE,
-            f"batch body exceeds the {max_bytes} byte limit",
-        )
-    try:
-        data = json.loads(raw)
-    except (ValueError, RecursionError) as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid JSON body") from exc
-    if not isinstance(data, dict):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "body must be a JSON object")
-    return data
 
 
 def _pydantic_items(error: ValidationError, index: int) -> list[ValidationErrorItem]:
@@ -259,7 +232,7 @@ async def ingest_events(
     """Validate and persist a batch of v2 usage events."""
     settings: Settings = request.app.state.settings
     request_id = getattr(request.state, "request_id", None)
-    data = await _load_body(request, settings.ingest_max_bytes)
+    data = await read_json_object(request, settings.ingest_max_bytes)
 
     envelope, envelope_errors = _validate_envelope(data)
     if envelope is None:
@@ -333,7 +306,7 @@ async def validate_events(
     """Run schema and privacy checks without persisting anything."""
     settings: Settings = request.app.state.settings
     request_id = getattr(request.state, "request_id", None)
-    data = await _load_body(request, settings.ingest_max_bytes)
+    data = await read_json_object(request, settings.ingest_max_bytes)
 
     envelope, errors = _validate_envelope(data)
     if envelope is None:
@@ -466,7 +439,7 @@ async def ingest_limits(
     """Append a batch of provider-neutral limit snapshots (append-only)."""
     settings: Settings = request.app.state.settings
     request_id = getattr(request.state, "request_id", None)
-    data = await _load_body(request, settings.ingest_max_bytes)
+    data = await read_json_object(request, settings.ingest_max_bytes)
 
     snapshots, errors = _validate_batch(
         data, "snapshots", LimitSnapshotV2, settings.ingest_max_events
@@ -499,7 +472,7 @@ async def ingest_aggregates(
     """Upsert a batch of historical daily aggregate imports."""
     settings: Settings = request.app.state.settings
     request_id = getattr(request.state, "request_id", None)
-    data = await _load_body(request, settings.ingest_max_bytes)
+    data = await read_json_object(request, settings.ingest_max_bytes)
 
     aggregates, errors = _validate_batch(
         data, "aggregates", AggregateImportV2, settings.ingest_max_events

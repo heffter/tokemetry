@@ -98,4 +98,4 @@ def test_evaluate_and_events(client: TestClient, auth: dict[str, str]) -> None:
     assert evaluated["fired"][0]["severity"] == "warning"
 
     events = client.get("/api/v1/alerts/events", headers=auth).json()
-    assert any(e["title"].startswith("five_hour at") for e in events)
+    assert any(e["title"].startswith("Anthropic: 5-hour block at") for e in events)

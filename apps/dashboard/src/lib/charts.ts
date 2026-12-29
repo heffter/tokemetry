@@ -119,67 +119,42 @@ export function calendarOption(days: UsageBucket[]): EChartsCoreOption {
   };
 }
 
-/** Sum of the five explicitly-tracked token components in a bucket. */
-export function trackedTokens(b: UsageBucket): number {
-  return (
-    b.input_tokens +
-    b.output_tokens +
-    b.cache_read_tokens +
-    b.cache_write_short_tokens +
-    b.cache_write_long_tokens
-  );
-}
-
-/** The token components, in a fixed hue order, with an accessor.
- *
- * "other" reconciles the five tracked components with total_tokens: it is
- * whatever the total carries beyond them (historical bootstrap aggregates and
- * any token type without a per-event breakdown). Without it, buckets whose
- * total exceeds the tracked sum draw a stacked bar shorter than their labelled
- * total, and a total-only bootstrap bucket would render at zero height.
- */
-export const TOKEN_COMPONENTS: TokenComponent<UsageBucket>[] = [
-  { label: 'input', get: (b) => b.input_tokens },
-  { label: 'output', get: (b) => b.output_tokens },
-  { label: 'cache read', get: (b) => b.cache_read_tokens },
-  { label: 'cache write 5m', get: (b) => b.cache_write_short_tokens },
-  { label: 'cache write 1h', get: (b) => b.cache_write_long_tokens },
-  {
-    label: 'other',
-    get: (b) => Math.max(0, b.total_tokens - trackedTokens(b)),
-  },
-];
-
-/** Header labels for the token-composition accessible table (value columns). */
-export const TOKEN_TABLE_HEADERS = [
-  'Input',
-  'Output',
-  'Cache read',
-  'Write 5m',
-  'Write 1h',
-  'Other',
-  'Total',
-];
+/** The token counters shared by the v1 usage buckets and the v2 usage rows. */
+export type TokenRow = Pick<
+  UsageBucket,
+  | 'input_tokens'
+  | 'output_tokens'
+  | 'cache_read_tokens'
+  | 'cache_write_short_tokens'
+  | 'cache_write_long_tokens'
+  | 'total_tokens'
+> &
+  Partial<Pick<UsageRowV2, 'reasoning_tokens'>>;
 
 /** Sum of the six explicitly-tracked v2 token components (adds reasoning). */
-export function trackedTokensV2(r: UsageRowV2): number {
+export function trackedTokensV2(r: TokenRow): number {
   return (
     r.input_tokens +
     r.output_tokens +
     r.cache_read_tokens +
     r.cache_write_short_tokens +
     r.cache_write_long_tokens +
-    r.reasoning_tokens
+    (r.reasoning_tokens ?? 0)
   );
 }
 
 /** The v2 token components, in hue order, with reasoning as a first-class
  * dimension (FR-UI-003, FR-DIM-001/005). "other" reconciles the tracked
- * components with total_tokens exactly as the v1 set does. */
-export const V2_TOKEN_COMPONENTS: TokenComponent<UsageRowV2>[] = [
+ * components with total_tokens: it is whatever the total carries beyond them
+ * (historical bootstrap aggregates and any token type without a per-event
+ * breakdown). Without it such a bar would be shorter than its labelled total.
+ *
+ * Every page uses this one set, so a kind of token has the same name and color
+ * everywhere. */
+export const V2_TOKEN_COMPONENTS: TokenComponent<TokenRow>[] = [
   { label: 'input', get: (r) => r.input_tokens },
   { label: 'output', get: (r) => r.output_tokens },
-  { label: 'reasoning', get: (r) => r.reasoning_tokens },
+  { label: 'reasoning', get: (r) => r.reasoning_tokens ?? 0 },
   { label: 'cache read', get: (r) => r.cache_read_tokens },
   { label: 'cache write 5m', get: (r) => r.cache_write_short_tokens },
   { label: 'cache write 1h', get: (r) => r.cache_write_long_tokens },
@@ -220,7 +195,7 @@ export function tokenTableRows(
   buckets: UsageBucket[],
   label: (b: UsageBucket) => string
 ): string[][] {
-  return componentTableRows(buckets, TOKEN_COMPONENTS, label);
+  return componentTableRows(buckets, V2_TOKEN_COMPONENTS, label);
 }
 
 interface ThemeInk {
@@ -519,7 +494,12 @@ export function stackedTokenBarOption(
   buckets: UsageBucket[],
   opts: StackOptions = {}
 ): EChartsCoreOption {
-  return stackedComponentBarOption(categories, buckets, TOKEN_COMPONENTS, opts);
+  return stackedComponentBarOption(
+    categories,
+    buckets,
+    V2_TOKEN_COMPONENTS,
+    opts
+  );
 }
 
 /** A stacked area chart over a shared time/category axis. */

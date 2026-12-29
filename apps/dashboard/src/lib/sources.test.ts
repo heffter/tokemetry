@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sourceFlags, supportedSchemaVersion } from './sources';
+import { BILLING_MODES, sourceFlags, supportedSchemaVersion } from './sources';
 import type { SourceV2 } from '@/api/types-v2';
 
 function source(
@@ -30,6 +30,12 @@ function source(
     ...overrides,
   };
 }
+
+describe('BILLING_MODES', () => {
+  it('offers only what the server accepts; "unknown" is refused with 400', () => {
+    expect(BILLING_MODES).toEqual(['subscription', 'api_billed']);
+  });
+});
 
 describe('supportedSchemaVersion', () => {
   it('is the max reported version across sources', () => {

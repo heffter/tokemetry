@@ -523,3 +523,17 @@ def test_success_is_only_reported_after_the_commit(
         monkeypatch.setattr("sqlalchemy.ext.asyncio.AsyncSession.commit", failing)
         response = client.post(_EVENTS, json=_batch(), headers=auth)
     assert response.status_code == 500
+
+
+def test_an_absurd_token_count_is_refused(client: TestClient, auth: dict[str, str]) -> None:
+    """Its sum did not fit into the database, which stopped all pricing."""
+    absurd = _batch(output_tokens=2**62)
+    assert client.post(_EVENTS, json=absurd, headers=auth).status_code == 422
+    event = {
+        "schema_version": 2, "event_id": "e", "event_kind": "attempt", "finality": "final",
+        "sequence": 0, "provider": "openai", "native_model": "m", "input_tokens": 2**62,
+        "ts_started": "2026-07-10T10:00:00Z",
+        "source": {"type": "sdk", "name": "s", "version": "1"},
+    }
+    body = {"schema_version": 2, "events": [event]}
+    assert client.post("/api/v2/ingest/events", json=body, headers=auth).status_code == 422

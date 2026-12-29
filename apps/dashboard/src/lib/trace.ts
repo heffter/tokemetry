@@ -54,6 +54,18 @@ export function failureRateBy(
     .sort((a, b) => b.rate - a.rate);
 }
 
+/** Every token of an attempt, cached and reasoning tokens included. */
+export function attemptTokens(attempt: AttemptV2): number {
+  return (
+    attempt.input_tokens +
+    attempt.output_tokens +
+    attempt.cache_read_tokens +
+    attempt.cache_write_short_tokens +
+    attempt.cache_write_long_tokens +
+    attempt.reasoning_tokens
+  );
+}
+
 /** Attempt-derived rollup for a session drilldown (FR-TRACE-012). */
 export interface AttemptSummary {
   attempts: number;
@@ -78,13 +90,7 @@ export function attemptSummary(attempts: AttemptV2[]): AttemptSummary {
   let cacheReadTokens = 0;
   for (const attempt of attempts) {
     if (attempt.success) successes += 1;
-    totalTokens +=
-      attempt.input_tokens +
-      attempt.output_tokens +
-      attempt.cache_read_tokens +
-      attempt.cache_write_short_tokens +
-      attempt.cache_write_long_tokens +
-      attempt.reasoning_tokens;
+    totalTokens += attemptTokens(attempt);
     cacheReadTokens += attempt.cache_read_tokens;
     if (attempt.logical_request_id) {
       groups.set(

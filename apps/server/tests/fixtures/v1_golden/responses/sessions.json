@@ -1,5 +1,6 @@
 [
   {
+    "actual_spend_usd": null,
     "cost_usd": "0.0065000000",
     "last_at": "<ts>",
     "machine": "box-1",
@@ -8,9 +9,11 @@
     "provider": "anthropic",
     "session_id": "sess-f",
     "started_at": "<ts>",
+    "subscription_value_usd": null,
     "total_tokens": 1060
   },
   {
+    "actual_spend_usd": null,
     "cost_usd": "0.0145000000",
     "last_at": "<ts>",
     "machine": "box-1",
@@ -19,9 +22,11 @@
     "provider": "anthropic",
     "session_id": "sess-c",
     "started_at": "<ts>",
+    "subscription_value_usd": null,
     "total_tokens": 5700
   },
   {
+    "actual_spend_usd": null,
     "cost_usd": "0.0315750000",
     "last_at": "<ts>",
     "machine": "box-1",
@@ -30,9 +35,11 @@
     "provider": "anthropic",
     "session_id": "sess-a",
     "started_at": "<ts>",
+    "subscription_value_usd": null,
     "total_tokens": 5348
   },
   {
+    "actual_spend_usd": null,
     "cost_usd": null,
     "last_at": "<ts>",
     "machine": "box-1",
@@ -41,6 +48,7 @@
     "provider": "anthropic",
     "session_id": "sess-b",
     "started_at": "<ts>",
+    "subscription_value_usd": null,
     "total_tokens": 350
   }
 ]

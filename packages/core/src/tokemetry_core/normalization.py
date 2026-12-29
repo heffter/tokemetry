@@ -13,7 +13,7 @@ from __future__ import annotations
 from tokemetry_core.models import ProviderDescriptor, WindowDescriptor
 
 #: Bump when the alias rules below change so persisted mappings stay auditable.
-PROVIDER_NORMALIZATION_VERSION = 1
+PROVIDER_NORMALIZATION_VERSION = 2
 
 _FIVE_HOURS = 5 * 3600
 _SEVEN_DAYS = 7 * 86_400
@@ -100,12 +100,51 @@ ZAI_DESCRIPTOR = ProviderDescriptor(
     windows=_ZAI_WINDOWS,
 )
 
+
+def _priced_descriptor(
+    provider_id: str, display_name: str, *aliases: str
+) -> ProviderDescriptor:
+    """A provider with prices by token, but no limits that Tokemetry can read."""
+    return ProviderDescriptor(
+        id=provider_id,
+        display_name=display_name,
+        aliases=aliases,
+        # Same as an empty name for the cost engine: prices from the rate cards.
+        pricing_strategy="generic",
+        supported_dimensions=("machine", "model", "project", "session"),
+    )
+
+
+#: The other providers of the price list (``pricing/sources``), under the ids it
+#: files them. The aliases are other spellings of the same provider, among them
+#: the ``gen_ai.provider.name`` values of OpenTelemetry.
+_PRICED_DESCRIPTORS: tuple[ProviderDescriptor, ...] = (
+    _priced_descriptor("google", "Google", "gemini", "google-gemini", "gcp.gemini"),
+    _priced_descriptor("deepseek", "DeepSeek", "deep-seek"),
+    _priced_descriptor("xai", "xAI", "x.ai", "x-ai", "x_ai"),
+    _priced_descriptor("bedrock", "Amazon Bedrock", "aws-bedrock", "aws.bedrock"),
+    _priced_descriptor("openrouter", "OpenRouter", "openrouter.ai", "open-router"),
+    _priced_descriptor("perplexity", "Perplexity", "perplexity-ai", "perplexity.ai"),
+    _priced_descriptor(
+        "together", "Together AI", "together_ai", "together-ai", "together.ai", "togetherai"
+    ),
+    _priced_descriptor("mistral", "Mistral AI", "mistral_ai", "mistralai", "mistral-ai"),
+    _priced_descriptor("groq", "Groq"),
+    _priced_descriptor("moonshot", "Moonshot AI", "moonshot_ai", "moonshotai", "kimi"),
+    _priced_descriptor("cohere", "Cohere"),
+    _priced_descriptor(
+        "azure", "Azure OpenAI", "azure-openai", "azure.ai.openai", "azure.ai.inference"
+    ),
+    _priced_descriptor("vertex", "Google Vertex AI", "vertex_ai", "vertex-ai", "gcp.vertex_ai"),
+)
+
 #: Providers registered by default (FR-PROVIDER-008). The ``fake`` test
 #: provider registers its own descriptor from ``providers/fake.py``.
 SEED_PROVIDER_DESCRIPTORS: tuple[ProviderDescriptor, ...] = (
     ANTHROPIC_DESCRIPTOR,
     OPENAI_DESCRIPTOR,
     ZAI_DESCRIPTOR,
+    *_PRICED_DESCRIPTORS,
 )
 
 

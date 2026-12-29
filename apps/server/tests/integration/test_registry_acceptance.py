@@ -123,7 +123,7 @@ class TestUnknownEntities:
             "/api/v1/ingest/events",
             json={
                 "machine": _MACHINE,
-                "events": [_event(provider="mistral", native_model="mistral-large-3")],
+                "events": [_event(provider="acme", native_model="acme-large-3")],
             },
             headers=auth,
         )
@@ -131,7 +131,7 @@ class TestUnknownEntities:
 
         with read_engine.connect() as conn:
             provider_registered = conn.execute(
-                sa.text("SELECT registered FROM providers WHERE id = 'mistral'")
+                sa.text("SELECT registered FROM providers WHERE id = 'acme'")
             ).scalar_one()
             dq_kinds = {
                 row[0]

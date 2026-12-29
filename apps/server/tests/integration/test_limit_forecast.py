@@ -113,3 +113,15 @@ def test_anthropic_five_hour_regression_matches_slope_math() -> None:
     assert forecast.predicted_exhaustion_at == _T0 + timedelta(
         minutes=60 + minutes_left
     )
+
+
+def test_readings_from_before_the_reset_do_not_hide_the_new_rise() -> None:
+    # 90% before the reset at 12:20, then 10% -> 40% in 30 minutes.
+    old_reset, new_reset = _T0 + timedelta(minutes=20), _T0 + timedelta(hours=5)
+    forecast = forecast_stream([
+        _snap(0, 90.0, resets_at=old_reset),
+        _snap(30, 10.0, resets_at=new_reset),
+        _snap(60, 40.0, resets_at=new_reset),
+    ])
+    assert forecast.slope_pct_per_min == 1.0
+    assert forecast.sample_count == 2

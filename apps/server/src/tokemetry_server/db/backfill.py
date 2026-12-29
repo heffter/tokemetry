@@ -36,9 +36,14 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from tokemetry_server.db import models
 
-#: Registry name of the derived source for legacy Claude Code collector traffic
-#: (task 63.6); its identity is ``(collector, this name, machine id)``.
-COLLECTOR_SOURCE_NAME = "claude-code-collector"
+#: Registry name of the derived source for v1 collector traffic (task 63.6); its
+#: identity is ``(collector, this name, machine id)``. The v1 wire does not say
+#: which tool the usage is from, so the name does not either.
+COLLECTOR_SOURCE_NAME = "collector"
+
+#: Its name before migration 0031. Migration 0014 still creates it, and token
+#: allowlists and v2 reports may still use it.
+LEGACY_COLLECTOR_SOURCE_NAME = "claude-code-collector"
 
 #: Marker set in a backfilled row's ``extra`` so the downgrade can find it.
 BACKFILL_MARKER = "_backfill"
@@ -284,7 +289,7 @@ def attribute_backfilled_sources(connection: Connection) -> int:
         source_id = connection.execute(
             sa.select(models.Source.id).where(
                 models.Source.type == "collector",
-                models.Source.name == COLLECTOR_SOURCE_NAME,
+                models.Source.name == LEGACY_COLLECTOR_SOURCE_NAME,
                 models.Source.instance_id == machine,
             )
         ).scalar()
@@ -297,7 +302,7 @@ def attribute_backfilled_sources(connection: Connection) -> int:
             inserted = connection.execute(
                 sa.insert(models.Source).values(
                     type="collector",
-                    name=COLLECTOR_SOURCE_NAME,
+                    name=LEGACY_COLLECTOR_SOURCE_NAME,
                     version=version,
                     instance_id=machine,
                     machine=machine,
@@ -334,7 +339,7 @@ def remove_collector_source_attribution(connection: Connection) -> int:
         connection.execute(
             sa.select(models.Source.id).where(
                 models.Source.type == "collector",
-                models.Source.name == COLLECTOR_SOURCE_NAME,
+                models.Source.name == LEGACY_COLLECTOR_SOURCE_NAME,
             )
         )
         .scalars()

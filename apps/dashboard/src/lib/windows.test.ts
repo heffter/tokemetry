@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { windowLabelsFrom } from './windows';
+import { limitNamesFrom, windowLabelsFrom } from './windows';
 import { windowLabel } from './format';
 import type { ProviderV2 } from '@/api/types-v2';
 
@@ -61,6 +61,21 @@ describe('windowLabelsFrom', () => {
     });
   });
 
+  it('prefers the labels of the asked provider when a kind is shared', () => {
+    const window = {
+      kind: 'daily',
+      period_kind: 'calendar',
+      period_seconds: null,
+      sort_order: 0,
+    };
+    const all = [
+      provider({ id: 'a', windows: [{ ...window, label: 'Daily tokens' }] }),
+      provider({ id: 'b', windows: [{ ...window, label: 'Daily prompts' }] }),
+    ];
+    expect(windowLabelsFrom(all, 'a').daily).toBe('Daily tokens');
+    expect(windowLabelsFrom(all, 'b').daily).toBe('Daily prompts');
+  });
+
   it('is empty for providers with no windows', () => {
     expect(windowLabelsFrom([provider({ windows: [] })])).toEqual({});
   });
@@ -77,5 +92,29 @@ describe('registry-driven windowLabel (zero visual change contract)', () => {
     expect(windowLabel('seven_day_sonnet', map)).toBe('Weekly (Sonnet)');
     // A provider window with no descriptor still falls back to the raw kind.
     expect(windowLabel('rpm', map)).toBe('rpm');
+  });
+});
+
+describe('limitNamesFrom', () => {
+  it('names the provider and the window, never the raw kind it knows', () => {
+    const name = limitNamesFrom([
+      ANTHROPIC,
+      provider({
+        id: 'openai',
+        display_name: 'OpenAI',
+        windows: [
+          {
+            kind: 'primary',
+            label: 'Primary limit',
+            period_kind: 'rolling',
+            period_seconds: null,
+            sort_order: 0,
+          },
+        ],
+      }),
+    ]);
+    expect(name('openai', 'primary')).toBe('OpenAI · Primary limit');
+    expect(name('anthropic', 'seven_day')).toBe('Anthropic · Weekly');
+    expect(name('acme', 'daily')).toBe('acme · daily');
   });
 });

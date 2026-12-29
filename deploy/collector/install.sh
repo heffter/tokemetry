@@ -4,8 +4,8 @@
 #
 # Installs uv (if missing) and the collector, scaffolds the config, and
 # registers the platform service: a systemd user unit on Linux, a launchd agent
-# on macOS. Run it from a clone of the repository, as the user who runs Claude
-# Code (the collector reads that user's ~/.claude).
+# on macOS. Run it from a clone of the repository, as the user who runs your AI
+# tools (the collector reads that user's files).
 #
 # See usage() below (or --help) for options. Re-running upgrades the collector,
 # applies the given options to the existing config, and restarts the service.
@@ -317,7 +317,7 @@ main() {
         Linux|Darwin) : ;;
         *) die "unsupported OS '${os}'; follow the manual docs under docs/deployment/" ;;
     esac
-    [[ "${EUID}" -ne 0 ]] || warn "running as root: this collects root's usage. Run it as the user who runs Claude Code, without sudo"
+    [[ "${EUID}" -ne 0 ]] || warn "running as root: this collects root's usage. Run it as the user who runs your AI tools, without sudo"
 
     # The service runs in another directory.
     [[ "${CONFIG_PATH}" == /* ]] || CONFIG_PATH="${PWD}/${CONFIG_PATH}"

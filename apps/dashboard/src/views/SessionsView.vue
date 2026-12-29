@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // Sessions, keyed by scoped identity (provider + source + session_id) so
 // sessions from different sources never collide even when they share a
-// session_id (FR-TRACE-011); Claude Code sessions still show their familiar
-// session_id (FR-TRACE-010). The list comes from /api/v2/sessions; expanding a
+// session_id (FR-TRACE-010/011). The list comes from /api/v2/sessions; expanding a
 // row fetches that session's attempts and derives provider-neutral stats --
 // attempts, fallbacks, success rate, cache ratio, latency (FR-TRACE-012).
 import { computed, onMounted, ref } from 'vue';
@@ -19,6 +18,8 @@ import {
   formatTokens,
   timeAgo,
 } from '@/lib/format';
+import { costNote } from '@/lib/costs';
+import { providerNamesFrom } from '@/lib/providers';
 import { attemptSummary, latencyValues, percentile } from '@/lib/trace';
 import { agentTreeRows, type AgentTreeRow } from '@/lib/agentTree';
 import {
@@ -62,10 +63,7 @@ function projectLabel(path: string | null): string {
   return segments.length ? segments[segments.length - 1] : path;
 }
 
-const providerName = computed(() => {
-  const map = new Map(providers.value.map((p) => [p.id, p.display_name]));
-  return (id: string): string => map.get(id) ?? id;
-});
+const providerName = computed(() => providerNamesFrom(providers.value));
 const providerList = computed(() =>
   [...new Set(sessions.value.map((s) => s.provider))].sort()
 );
@@ -79,7 +77,12 @@ const filtered = computed(() =>
   )
 );
 
-type SortKey = 'total_tokens' | 'cost_usd' | 'attempt_count' | 'ts_last';
+type SortKey =
+  | 'total_tokens'
+  | 'actual_spend_usd'
+  | 'subscription_value_usd'
+  | 'attempt_count'
+  | 'ts_last';
 const sortKey = ref<SortKey>('total_tokens');
 const sortDir = ref<'asc' | 'desc'>('desc');
 
@@ -92,8 +95,8 @@ const sorted = computed(() => {
       const tb = b.ts_last ? new Date(b.ts_last).getTime() : 0;
       return (ta - tb) * dir;
     }
-    if (key === 'cost_usd') {
-      return (Number(a.cost_usd ?? 0) - Number(b.cost_usd ?? 0)) * dir;
+    if (key === 'actual_spend_usd' || key === 'subscription_value_usd') {
+      return (Number(a[key] ?? 0) - Number(b[key] ?? 0)) * dir;
     }
     return (a[key] - b[key]) * dir;
   });
@@ -103,7 +106,15 @@ const totals = computed(() => ({
   count: filtered.value.length,
   tokens: filtered.value.reduce((sum, s) => sum + s.total_tokens, 0),
   attempts: filtered.value.reduce((sum, s) => sum + s.attempt_count, 0),
-  cost: filtered.value.reduce((sum, s) => sum + Number(s.cost_usd ?? 0), 0),
+  // Two sums, never one: money out and plan value do not add up (D-007).
+  spend: filtered.value.reduce(
+    (sum, s) => sum + Number(s.actual_spend_usd ?? 0),
+    0
+  ),
+  value: filtered.value.reduce(
+    (sum, s) => sum + Number(s.subscription_value_usd ?? 0),
+    0
+  ),
 }));
 
 const topChart = computed(() => {
@@ -293,8 +304,14 @@ onMounted(() => {
               <th class="num sortable" @click="sortBy('total_tokens')">
                 Tokens{{ arrow('total_tokens') }}
               </th>
-              <th class="num sortable" @click="sortBy('cost_usd')">
-                Cost{{ arrow('cost_usd') }}
+              <th class="num sortable" @click="sortBy('actual_spend_usd')">
+                API spend{{ arrow('actual_spend_usd') }}
+              </th>
+              <th
+                class="num sortable"
+                @click="sortBy('subscription_value_usd')"
+              >
+                Subscription value{{ arrow('subscription_value_usd') }}
               </th>
               <th class="sortable" @click="sortBy('ts_last')">
                 Last active{{ arrow('ts_last') }}
@@ -316,20 +333,20 @@ onMounted(() => {
                 <td class="num tabular">{{ s.attempt_count }}</td>
                 <td class="num tabular">{{ formatTokens(s.total_tokens) }}</td>
                 <td class="num tabular">
-                  <span
-                    v-if="s.cost_usd === null"
-                    class="unpriced"
-                    title="No price for this model"
-                    >unpriced</span
-                  >
-                  <template v-else>{{ formatCost(s.cost_usd) }}</template>
+                  {{ formatCost(s.actual_spend_usd) }}
+                  <div v-if="costNote(s)" class="muted small">
+                    {{ costNote(s) }}
+                  </div>
+                </td>
+                <td class="num tabular">
+                  {{ formatCost(s.subscription_value_usd) }}
                 </td>
                 <td :title="s.ts_last ? formatDateTime(s.ts_last) : ''">
                   {{ s.ts_last ? timeAgo(s.ts_last) : '—' }}
                 </td>
               </tr>
               <tr v-if="expandedId === s.scoped_id" class="detail-row">
-                <td :colspan="8">
+                <td :colspan="9">
                   <div v-if="detailLoading" class="muted">loading…</div>
                   <div v-else-if="detail" class="chips">
                     <span class="chip"
@@ -386,7 +403,12 @@ onMounted(() => {
               <td :colspan="4">{{ totals.count }} sessions</td>
               <td class="num tabular">{{ totals.attempts }}</td>
               <td class="num tabular">{{ formatTokens(totals.tokens) }}</td>
-              <td class="num tabular">{{ formatCost(String(totals.cost)) }}</td>
+              <td class="num tabular">
+                {{ formatCost(String(totals.spend)) }}
+              </td>
+              <td class="num tabular">
+                {{ formatCost(String(totals.value)) }}
+              </td>
               <td></td>
             </tr>
           </tfoot>
@@ -482,12 +504,5 @@ tfoot td {
 }
 .note {
   margin: 0.5rem 0 0;
-}
-.unpriced {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 0.05rem 0.35rem;
 }
 </style>

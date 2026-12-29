@@ -22,6 +22,7 @@ import type {
 } from '@/api/client';
 import type { PricingRow } from '@/api/types';
 import { formatCost, formatDateTime, modelLabel } from '@/lib/format';
+import type { ModelV2, ProviderV2 } from '@/api/types-v2';
 import { pricedCoverage } from '@/lib/coverage';
 import { tokensUnavailableNote } from '@/lib/errors';
 import { DEFAULT_TOKEN_KIND, scopesFor, TOKEN_KINDS } from '@/lib/tokenKinds';
@@ -41,6 +42,9 @@ const retentionSummary = computed(() =>
   retention.value ? summarizeRetention(retention.value) : null
 );
 const unpricedModels = ref<string[]>([]);
+// For the price form: which provider a model belongs to.
+const models = ref<ModelV2[]>([]);
+const providers = ref<ProviderV2[]>([]);
 const newLabel = ref('');
 const minted = ref<CreatedToken | null>(null);
 const priceStatus = ref('');
@@ -89,7 +93,7 @@ const priceForm = ref<PriceRowInput>(blankPrice());
 
 function blankPrice(): PriceRowInput {
   return {
-    provider: 'anthropic',
+    provider: '',
     model: '',
     effective_date: today,
     input_per_mtok: '',
@@ -112,6 +116,8 @@ async function load(): Promise<void> {
     pricing.value = await client.pricing();
     const byModel = (await client.usage({ groupBy: 'model' })).buckets;
     unpricedModels.value = pricedCoverage(byModel).unpricedKeys;
+    models.value = await client.v2Models().catch(() => []);
+    providers.value = await client.v2Providers().catch(() => []);
   });
   // Listing tokens needs admin:tokens; load it best-effort so a read-only
   // dashboard token still sees pricing and the rest of the page.
@@ -132,14 +138,21 @@ async function load(): Promise<void> {
 }
 
 function prefill(model: string): void {
-  priceForm.value = { ...blankPrice(), model };
+  const provider =
+    models.value.find((m) => m.native_model_id === model)?.provider ?? '';
+  priceForm.value = { ...blankPrice(), provider, model };
   priceStatus.value = '';
 }
 
 async function addPrice(): Promise<void> {
   const f = priceForm.value;
-  if (!f.model.trim() || !f.input_per_mtok || !f.output_per_mtok) {
-    priceStatus.value = 'model, input and output prices are required';
+  if (
+    !f.provider.trim() ||
+    !f.model.trim() ||
+    !f.input_per_mtok ||
+    !f.output_per_mtok
+  ) {
+    priceStatus.value = 'provider, model, input and output prices are required';
     return;
   }
   try {
@@ -302,6 +315,16 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="form">
+      <input
+        v-model="priceForm.provider"
+        placeholder="provider id"
+        list="price-providers"
+      />
+      <datalist id="price-providers">
+        <option v-for="p in providers" :key="p.id" :value="p.id">
+          {{ p.display_name }}
+        </option>
+      </datalist>
       <input v-model="priceForm.model" placeholder="model id" class="wide" />
       <input v-model="priceForm.input_per_mtok" placeholder="input /MTok" />
       <input v-model="priceForm.output_per_mtok" placeholder="output /MTok" />

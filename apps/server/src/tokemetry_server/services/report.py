@@ -10,19 +10,22 @@ routing) and are tunable module constants.
 
 from __future__ import annotations
 
+import re
 import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_core.projects import DEFAULT_ROOTS, project_group
 
 from tokemetry_server.db import models
+from tokemetry_server.services.cost_queries import dual_cost_metrics
 
 # --- Rule thresholds (tunable) ---
-#: Cache-hit-rate below this is flagged (healthy Claude Code sits ~0.85-0.95).
+#: Cache-hit-rate below this is flagged (a healthy coding agent sits ~0.85-0.95).
 CACHE_HIT_WARN = 0.7
 #: Per-machine cache-hit-rate this far below the fleet median flags config drift.
 DRIFT_MARGIN = 0.15
@@ -44,6 +47,11 @@ UNATTRIBUTED_WARN = 0.15
 MODEL_CONCENTRATION_WARN = 0.6
 #: Ignore tiny dimensions when flagging (too little data to act on).
 MIN_DIMENSION_TOKENS = 1_000_000
+
+
+#: Words in the ids of small, cheap models, of any provider. Using one of these
+#: for most of the work is what the routing advice asks for.
+_SMALL_MODEL = re.compile(r"\b(?:haiku|mini|nano|flash|lite|air|small|fast)\b")
 
 
 @dataclass(frozen=True)
@@ -69,6 +77,10 @@ class Scorecard:
     session_count: int
     machine_count: int
     top_models: list[tuple[str, float]]
+    #: The costs of the range as on the Costs page: two figures, never added
+    #: (D-007).
+    actual_spend_usd: Decimal = Decimal("0")
+    subscription_value_usd: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -134,7 +146,7 @@ def evaluate_rules(
                 evidence=(
                     f"Cache-hit-rate is {scorecard.cache_hit_rate:.0%} "
                     f"(target >=85%). Keep the stable prefix (system prompt, "
-                    f"tools, CLAUDE.md) byte-identical across turns and avoid "
+                    f"tools, instruction files) byte-identical across turns and avoid "
                     f"mid-session model/tool changes that bust the cache."
                 ),
                 affected=[
@@ -218,7 +230,7 @@ def evaluate_rules(
         )
 
     for model, share in scorecard.top_models:
-        if share > MODEL_CONCENTRATION_WARN and "opus" in model.lower():
+        if share > MODEL_CONCENTRATION_WARN and not _SMALL_MODEL.search(model.lower()):
             recs.append(
                 Recommendation(
                     id="model_routing",
@@ -226,7 +238,7 @@ def evaluate_rules(
                     severity="info",
                     evidence=(
                         f"{model} is {share:.0%} of tokens. Route search, "
-                        f"format, and lookup work to Haiku and reserve the "
+                        f"format, and lookup work to a smaller model and reserve the "
                         f"largest model for architecture and hard debugging."
                     ),
                     affected=[],
@@ -237,7 +249,7 @@ def evaluate_rules(
             break
 
     # Per-machine config drift: a machine well below the fleet's cache-hit-rate
-    # usually has a different CLAUDE.md / MCP set / model default.
+    # usually has a different set of instruction files / MCP servers / model default.
     rates = [m.cache_hit_rate for m in machines if m.total_tokens >= MIN_DIMENSION_TOKENS]
     if len(rates) >= 2:
         fleet = statistics.median(rates)
@@ -256,7 +268,7 @@ def evaluate_rules(
                     evidence=(
                         f"{', '.join(drifters)} have a cache-hit-rate well below "
                         f"the fleet median ({fleet:.0%}) -- likely a different "
-                        f"CLAUDE.md, MCP set, or default model on those machines."
+                        f"instruction files, MCP set, or default model on those machines."
                     ),
                     affected=drifters,
                     impact_tokens=None,
@@ -392,6 +404,7 @@ async def build_report(
         reverse=True,
     )[:5]
 
+    costs = await dual_cost_metrics(session, start_ts, end_ts)
     trend = await _daily_trend(session, start_ts, end_ts)
 
     total = sum(s.total for s in sessions)
@@ -420,6 +433,8 @@ async def build_report(
         session_count=len(sessions),
         machine_count=len({s.machine for s in sessions if s.machine}),
         top_models=top_models,
+        actual_spend_usd=costs.actual_spend_usd,
+        subscription_value_usd=costs.subscription_value_usd,
     )
 
     by_project: dict[str, list[_SessionAgg]] = {}

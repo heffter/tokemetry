@@ -76,6 +76,7 @@ def _bucket_out(bucket: queries.UsageBucket) -> UsageBucketOut:
         total_tokens=bucket.total_tokens,
         cost_usd=bucket.cost_usd,
         subscription_value_usd=bucket.subscription_value_usd,
+        reasoning_tokens=bucket.reasoning_tokens,
     )
 
 
@@ -118,7 +119,8 @@ async def summary_now(
     today = now.date()
     limits = await analytics.current_limits(session, now)
     burn = await analytics.token_burn_rate(session, now=now)
-    prediction = await analytics.predict_exhaustion(session, now=now)
+    # The window of any provider that runs out first.
+    prediction = next(iter(await analytics.forecast_exhaustions(session, now)), None)
     by_model = await queries.usage_grouped(session, "model", today, today)
     total_tokens = sum(bucket.total_tokens for bucket in by_model)
     costs = [bucket.cost_usd for bucket in by_model if bucket.cost_usd is not None]
@@ -134,13 +136,12 @@ async def summary_now(
         token_burn_rate_per_min=burn,
         prediction=(
             PredictionOut(
-                window_kind=prediction.window_kind,
+                provider=prediction.stream.provider,
+                window_kind=prediction.stream.window_kind,
                 utilization_pct=prediction.utilization_pct,
                 slope_pct_per_min=prediction.slope_pct_per_min,
                 predicted_exhaustion_at=prediction.predicted_exhaustion_at,
-                resets_at=analytics.roll_reset_forward(
-                    prediction.window_kind, prediction.resets_at, now
-                )[0],
+                resets_at=prediction.resets_at,
             )
             if prediction is not None
             else None
@@ -169,6 +170,7 @@ async def summary_overview(
         cache_write_long_tokens=data.cache_write_long_tokens,
         total_tokens=data.total_tokens,
         cost_usd=data.cost_usd,
+        subscription_value_usd=data.subscription_value_usd,
         session_count=data.session_count,
         machine_count=data.machine_count,
         first_event=data.first_event,
@@ -192,13 +194,17 @@ async def limits_current(
 async def limits_history(
     window_kind: str = Query(..., min_length=1),
     hours: int = Query(24, ge=1, le=720),
+    provider: str | None = None,
     session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[LimitOut]:
-    """Return a window's utilization history over the last ``hours``."""
+    """Return a window's utilization history over the last ``hours``.
+
+    Give ``provider`` too: two providers can have a window of the same name.
+    """
     now = datetime.now(UTC)
     snapshots = await analytics.limits_history(
-        session, window_kind, now - timedelta(hours=hours), now
+        session, window_kind, now - timedelta(hours=hours), now, provider
     )
     return [_limit_out(item, now, roll_reset=False) for item in snapshots]
 
@@ -220,6 +226,8 @@ async def blocks(
             cost_usd=block.cost_usd,
             peak_tokens_per_min=block.peak_tokens_per_min,
             end_utilization_pct=block.end_utilization_pct,
+            actual_spend_usd=block.actual_spend_usd,
+            subscription_value_usd=block.subscription_value_usd,
         )
         for block in computed
     ]
@@ -269,6 +277,8 @@ async def sessions(
             message_count=item.message_count,
             total_tokens=item.total_tokens,
             cost_usd=item.cost_usd,
+            actual_spend_usd=item.actual_spend_usd,
+            subscription_value_usd=item.subscription_value_usd,
         )
         for item in await queries.list_sessions(session, limit, settings.project_root_markers)
     ]
@@ -302,6 +312,8 @@ async def session_detail(
                 cache_write_long_tokens=e.cache_write_long_tokens,
                 total_tokens=e.total_tokens,
                 cost_usd=e.cost_usd,
+                actual_spend_usd=e.actual_spend_usd,
+                subscription_value_usd=e.subscription_value_usd,
             )
             for e in detail.events
         ],
@@ -383,6 +395,8 @@ async def insights_anomalies(
                 severity_score=a.severity_score,
                 total_tokens=a.total_tokens,
                 cost_usd=a.cost_usd,
+                actual_spend_usd=a.actual_spend_usd,
+                subscription_value_usd=a.subscription_value_usd,
                 cache_hit_rate=a.cache_hit_rate,
             )
             for a in report.anomalies

@@ -19,6 +19,7 @@ from tokemetry_server.api.v2.schemas import (
     ImportChangeOut,
     ImportRequest,
     ImportResponse,
+    PriceUpdatesOut,
     RateCardCloseRequest,
     RateCardCloseResponse,
     RateCardCreateRequest,
@@ -34,8 +35,15 @@ from tokemetry_server.config import Settings
 from tokemetry_server.db import models
 from tokemetry_server.scopes import ADMIN_PRICING, PRICING_READ, QUERY_READ
 from tokemetry_server.services.litellm_sync import (
+    PriceListError,
     fetch_litellm_prices,
     import_rate_cards_from_data,
+)
+from tokemetry_server.services.price_updates import (
+    CHANGED_KEY,
+    CHECKED_KEY,
+    price_waiting_events,
+    recorded_time,
 )
 from tokemetry_server.services.pricing_admin import (
     close_rate_card,
@@ -45,6 +53,7 @@ from tokemetry_server.services.pricing_admin import (
     unpriced_report,
 )
 from tokemetry_server.services.pricing_import import (
+    ACTION_NEW,
     DigestMismatchError,
     RateCardChange,
     apply_import,
@@ -128,6 +137,7 @@ async def reprice_endpoint(
         session, principal.label, payload.start, payload.end,
         payload.provider, payload.native_model,
         billing_mode_overrides=settings.billing_mode_override_map,
+        roots=settings.project_root_markers,
     )
     return RepriceResponse(
         pricing_version=result.pricing_version, affected=result.affected
@@ -137,6 +147,7 @@ async def reprice_endpoint(
 @router.post("/revert", response_model=RepriceResponse)
 async def revert_endpoint(
     payload: RevertRequest,
+    request: Request,
     session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(require_scopes(ADMIN_PRICING)),
 ) -> RepriceResponse:
@@ -144,6 +155,7 @@ async def revert_endpoint(
     result = await revert(
         session, principal.label, payload.pricing_version, payload.start, payload.end,
         payload.provider, payload.native_model,
+        roots=request.app.state.settings.project_root_markers,
     )
     return RepriceResponse(
         pricing_version=result.pricing_version, affected=result.affected
@@ -166,7 +178,10 @@ async def import_endpoint(
     """
     now = datetime.now(UTC)
     effective_from = now.date()
-    data = await fetch_litellm_prices(request.app.state.http_client)
+    try:
+        data = await fetch_litellm_prices(request.app.state.http_client)
+    except PriceListError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     rows = import_rate_cards_from_data(data, effective_from, now)
 
     if dry_run:
@@ -187,9 +202,30 @@ async def import_endpoint(
         )
     except DigestMismatchError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    await session.flush()
+    await price_waiting_events(
+        session,
+        {(c.provider, c.native_model) for c in result.changes if c.action == ACTION_NEW},
+    )
     return _import_response(
         False, result.digest, result.applied_new, result.applied_superseded,
         result.unchanged, result.conflicts, result.changes,
+    )
+
+
+@router.get("/updates", response_model=PriceUpdatesOut)
+async def price_updates_endpoint(
+    request: Request,
+    session: AsyncSession = Depends(get_session, scope="function"),
+    _: Principal = Depends(require_any_scope(QUERY_READ, PRICING_READ)),
+) -> PriceUpdatesOut:
+    """Report the automatic price updates: whether they run, and the last ones."""
+    settings: Settings = request.app.state.settings
+    return PriceUpdatesOut(
+        enabled=settings.price_updates_enabled,
+        interval_hours=settings.price_updates_interval_hours,
+        checked_at=await recorded_time(session, CHECKED_KEY),
+        changed_at=await recorded_time(session, CHANGED_KEY),
     )
 
 
@@ -234,6 +270,8 @@ async def create_rate_card_endpoint(
         )
     except OverlapError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    await session.flush()
+    await price_waiting_events(session, {(card.provider, card.native_model)})
     version = await current_pricing_version(session)
     return RateCardMutationResponse(
         rate_card=_rate_card_out(card), pricing_version=version

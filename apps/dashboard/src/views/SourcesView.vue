@@ -11,10 +11,12 @@ import AsyncState from '@/components/AsyncState.vue';
 import { useClient } from '@/composables/useApi';
 import { useAsync } from '@/composables/useAsync';
 import { formatDateTime, formatDuration, timeAgo } from '@/lib/format';
-import { sourceFlags, supportedSchemaVersion } from '@/lib/sources';
+import {
+  BILLING_MODES,
+  sourceFlags,
+  supportedSchemaVersion,
+} from '@/lib/sources';
 import type { SourceV2 } from '@/api/types-v2';
-
-const BILLING_MODES = ['subscription', 'api_billed', 'unknown'];
 
 const { loading, error, run, retry } = useAsync();
 const sources = ref<SourceV2[]>([]);

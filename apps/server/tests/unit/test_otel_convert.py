@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from tokemetry_core.usage_v2 import EventKind, Finality, SourceType
 from tokemetry_server.otel.convert import OtelSpan, span_to_event, spans_to_events
 from tokemetry_server.otel.semconv import SEMCONV_VERSION
+from tokemetry_server.services.privacy import PrivacyValidator
 
 _TRACE = "0af7651916cd43dd8448eb211c80319c"
 _SPAN = "b7ad6b7169203331"
@@ -120,6 +122,127 @@ def test_error_status_maps_to_failure() -> None:
     assert event.outcome == "error"
 
 
+@pytest.mark.parametrize("code", [2, "2"])
+def test_numeric_error_status_maps_to_failure(code: int | str) -> None:
+    """OTLP/JSON sends enum values as numbers."""
+    event = span_to_event(_span(_genai(), status_code=code))
+    assert event is not None
+    assert event.success is False
+    assert event.outcome == "error"
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_other_numeric_status_is_success(code: int) -> None:
+    event = span_to_event(_span(_genai(), status_code=code))
+    assert event is not None
+    assert event.success is True
+
+
+@pytest.mark.parametrize(
+    ("name", "provider"),
+    [
+        ("anthropic", "anthropic"),
+        ("aws.bedrock", "bedrock"),
+        ("azure.ai.inference", "azure"),
+        ("azure.ai.openai", "azure"),
+        ("az.ai.openai", "azure"),
+        ("gcp.gemini", "google"),
+        ("gcp.gen_ai", "google"),
+        ("gemini", "google"),
+        ("gcp.vertex_ai", "vertex"),
+        ("mistral_ai", "mistral"),
+        ("mistral", "mistral"),
+        ("together_ai", "together"),
+        ("x_ai", "xai"),
+        ("xai", "xai"),
+        ("GCP.Gemini", "google"),
+        ("my-own-llm", "my-own-llm"),
+    ],
+)
+@pytest.mark.parametrize("attribute", ["gen_ai.provider.name", "gen_ai.system"])
+def test_provider_names_of_the_conventions(attribute: str, name: str, provider: str) -> None:
+    event = span_to_event(_span({attribute: name, "gen_ai.request.model": "m"}))
+    assert event is not None
+    assert event.provider == provider
+    assert event.extra["otel"]["system"] == name  # what was sent stays visible
+
+
+def test_the_current_provider_attribute_wins() -> None:
+    event = span_to_event(
+        _span({"gen_ai.system": "openai", "gen_ai.provider.name": "azure.ai.openai"})
+    )
+    assert event is not None
+    assert event.provider == "azure"
+
+
+def test_included_tokens_are_counted_once() -> None:
+    """The conventions include cached and reasoning tokens in the totals."""
+    event = span_to_event(
+        _span(
+            _genai(
+                **{
+                    "gen_ai.usage.input_tokens": 1000,
+                    "gen_ai.usage.cache_read.input_tokens": 700,
+                    "gen_ai.usage.cache_creation.input_tokens": 100,
+                    "gen_ai.usage.output_tokens": 300,
+                    "gen_ai.usage.reasoning.output_tokens": 120,
+                }
+            )
+        )
+    )
+    assert event is not None
+    assert event.input_tokens == 200
+    assert event.cache_read_tokens == 700
+    assert event.cache_write_short_tokens == 100
+    assert event.output_tokens == 180
+    assert event.reasoning_tokens == 120
+    assert event.extra["otel"]["attributes"] == {}
+
+
+def test_cached_tokens_beside_a_smaller_input_stay_beside_it() -> None:
+    """Some senders do not include them, whatever the conventions say."""
+    event = span_to_event(
+        _span(
+            _genai(
+                **{
+                    "gen_ai.usage.input_tokens": 12,
+                    "gen_ai.usage.cache_read.input_tokens": 20000,
+                }
+            )
+        )
+    )
+    assert event is not None
+    assert (event.input_tokens, event.cache_read_tokens) == (12, 20000)
+
+
+@pytest.mark.parametrize("operation", ["invoke_agent", "execute_tool"])
+def test_spans_that_are_no_model_call_are_ignored(operation: str) -> None:
+    """An agent span repeats the tokens of the calls below it."""
+    attributes = _genai(
+        **{"gen_ai.operation.name": operation, "gen_ai.usage.input_tokens": 1000}
+    )
+    assert span_to_event(_span(attributes)) is None
+
+
+def test_attributes_every_instrumentation_sends_pass_the_privacy_check() -> None:
+    event = span_to_event(
+        _span(
+            _genai(
+                **{
+                    "gen_ai.response.id": "chatcmpl-1",
+                    "gen_ai.response.time_to_first_chunk": 0.5,
+                    "http.response.status_code": 200,
+                    "server.address": "api.openai.com",
+                }
+            )
+        )
+    )
+    assert event is not None
+    assert event.provider_response_id == "chatcmpl-1"
+    assert event.extra["otel"]["attributes"] == {"server.address": "api.openai.com"}
+    assert PrivacyValidator().issues(event) == []
+
+
 def test_error_type_attribute_maps_to_failure() -> None:
     event = span_to_event(_span(_genai(**{"error.type": "RateLimit"})))
     assert event is not None
@@ -142,6 +265,10 @@ def test_content_attributes_stripped() -> None:
                     "gen_ai.completion": "secret",
                     "gen_ai.prompt.0.content": "secret",
                     "gen_ai.input.messages": "secret",
+                    "gen_ai.system_instructions": "secret",
+                    "gen_ai.tool.call.result": "secret",
+                    "gen_ai.tool.definitions": "secret",
+                    "gen_ai.input.messages_ref": "secret",
                 }
             )
         )

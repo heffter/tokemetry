@@ -22,10 +22,14 @@ from tokemetry_server.services.alerting.notifiers import Notifier
 from tokemetry_server.services.alerting.rules import (
     AlertFinding,
     EntityFinding,
+    evaluate_limits,
+    evaluate_predictions,
     evaluate_rule,
     evaluate_schema_drift,
     evaluate_stale_sources,
-    is_grouped_kind,
+    is_grouped,
+    resolved_window,
+    watches_windows,
 )
 from tokemetry_server.services.sources import DEFAULT_STALE_SECONDS
 
@@ -94,7 +98,7 @@ class AlertEngine:
         for rule in rules:
             if _in_quiet_hours(rule, reference, self._tz):
                 continue
-            if is_grouped_kind(rule.kind):
+            if is_grouped(rule):
                 await self._run_grouped(session, rule, reference, fired)
                 continue
             finding = await evaluate_rule(session, rule, reference)
@@ -130,20 +134,28 @@ class AlertEngine:
         and resolves independently, so multiple stale sources notify without
         suppressing one another (FR-ALERT-003, FR-SOURCE-007). Per-entity state
         lives in ``rule.entity_state``.
+
+        A limit can hover around its threshold, so the cooldown of a limit window
+        also holds after it recovered; a source that fails again fires at once.
         """
+        windows = watches_windows(rule)
         findings = await self._evaluate_grouped(session, rule, now)
         state: dict[str, Any] = dict(rule.entity_state or {})
         active_keys = {ef.key for ef in findings}
         fires = 0
+        if not state and rule.state == _FIRING and rule.last_fired_at is not None:
+            # Announced before this kind of rule kept a state per entity.
+            announced = {"state": _FIRING, "last_fired_at": rule.last_fired_at.isoformat()}
+            state = {key: dict(announced) for key in active_keys}
 
         for entity in findings:
             prev = state.get(entity.key)
             if (
                 isinstance(prev, dict)
-                and prev.get("state") == _FIRING
+                and (windows or prev.get("state") == _FIRING)
                 and self._entity_in_cooldown(prev, rule, now)
             ):
-                continue  # already firing and still inside its cooldown
+                continue  # still inside its cooldown
             delivered = await self._dispatch(rule, entity.finding)
             self._record(session, rule, now, entity.finding, delivered)
             fired.append(FiredAlert(rule.name, entity.finding, delivered))
@@ -155,7 +167,14 @@ class AlertEngine:
                 continue
             if key in active_keys:
                 continue
-            resolved = await self._resolved_entity(session, rule, key)
+            if windows:
+                resolved = await resolved_window(session, rule, key, now)
+            else:
+                resolved = await self._resolved_entity(session, rule, key)
+            if resolved is None and windows:
+                # Nothing to announce, but remember when it was last announced.
+                state[key] = {"state": _NORMAL, "last_fired_at": prev.get("last_fired_at")}
+                continue
             if resolved is None:
                 del state[key]  # revoked or removed: not a recovery, clear silently
                 continue
@@ -175,6 +194,10 @@ class AlertEngine:
         """Dispatch a grouped rule kind to its per-entity evaluator."""
         if rule.kind == "schema_drift":
             return await evaluate_schema_drift(session, rule, now)
+        if rule.kind == "predicted_exhaustion":
+            return await evaluate_predictions(session, rule, now)
+        if rule.kind == "limit_pct":
+            return await evaluate_limits(session, rule, now)
         return await evaluate_stale_sources(
             session,
             rule,

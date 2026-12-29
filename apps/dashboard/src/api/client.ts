@@ -25,6 +25,7 @@ import type {
   DataQualityResponseV2,
   LimitsResponseV2,
   ImportResponse,
+  PriceUpdatesV2,
   ModelLifecycle,
   ModelV2,
   ProviderV2,
@@ -229,8 +230,14 @@ export class ApiClient {
     return this.request<Limit[]>('/api/v1/limits/current');
   }
 
-  limitsHistory(windowKind: string, hours = 24): Promise<Limit[]> {
+  /** Readings of one window; two providers can use the same window name. */
+  limitsHistory(
+    provider: string,
+    windowKind: string,
+    hours = 24
+  ): Promise<Limit[]> {
     const params = new URLSearchParams({
+      provider,
       window_kind: windowKind,
       hours: String(hours),
     });
@@ -639,6 +646,11 @@ export class ApiClient {
 
   /** Diff (dry_run=true) or apply (dry_run=false, with the dry-run digest) a
    *  LiteLLM + curated price import (D-015). */
+  /** When the prices were last checked and changed by themselves. */
+  v2PriceUpdates(): Promise<PriceUpdatesV2> {
+    return this.request<PriceUpdatesV2>('/api/v2/pricing/updates');
+  }
+
   v2ImportPricing(dryRun: boolean, digest?: string): Promise<ImportResponse> {
     return this.request<ImportResponse>(
       `/api/v2/pricing/import?dry_run=${dryRun}`,

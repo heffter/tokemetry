@@ -16,10 +16,15 @@ import {
 } from '@/lib/format';
 import {
   ALERT_KINDS,
+  ANY_WINDOW,
   buildAlertConfig,
   FILTER_DIMENSIONS,
+  ruleProviders,
+  windowChoices,
   type FilterDimension,
 } from '@/lib/alerts';
+import { limitNamesFrom, windowLabelsFrom } from '@/lib/windows';
+import type { ProviderV2 } from '@/api/types-v2';
 import type {
   AlertEvent,
   AlertRule,
@@ -33,6 +38,8 @@ const rules = ref<AlertRule[]>([]);
 const events = ref<AlertEvent[]>([]);
 const summary = ref<SummaryNow | null>(null);
 const machines = ref<MachineSummary[]>([]);
+const providers = ref<ProviderV2[]>([]);
+const limitName = computed(() => limitNamesFrom(providers.value));
 const formHistory = ref<number[]>([]);
 const expanded = ref<Set<number>>(new Set());
 const evalStatus = ref('');
@@ -62,12 +69,10 @@ const worstStaleMinutes = computed(() => {
 
 // Kind catalog lives in lib/alerts (unit-tested, server-synced).
 const KINDS = ALERT_KINDS;
-const WINDOWS = [
-  'five_hour',
-  'seven_day',
-  'seven_day_opus',
-  'seven_day_sonnet',
-];
+// The windows this server knows, the fullest one it has readings of first.
+const windows = computed(() =>
+  windowChoices(summary.value?.limits ?? [], providers.value)
+);
 const CHANNELS = ['ntfy', 'telegram', 'smtp'];
 
 // Per-dimension filter text inputs (comma-separated values, empty = unscoped).
@@ -82,12 +87,14 @@ const filterDraft = ref<Record<FilterDimension, string>>({
 const draft = ref({
   name: '',
   kind: 'limit_pct',
-  window_kind: 'five_hour',
+  // Index into ``windows``: two providers can have a window of the same name.
+  window: 0,
   warn: '80',
   crit: '95',
   channels: 'ntfy',
 });
 
+const draftWindow = computed(() => windows.value.at(draft.value.window));
 const draftMeta = computed(() => KINDS[draft.value.kind]);
 const testStatus = ref('');
 
@@ -99,23 +106,47 @@ watch(
   }
 );
 
-function currentLimit(windowKind: string | null): Limit | undefined {
-  return summary.value?.limits.find((l) => l.window_kind === windowKind);
+function currentLimit(rule: AlertRule): Limit | undefined {
+  const scope = ruleProviders(rule.config);
+  // A rule for every window shows the fullest one.
+  return [...(summary.value?.limits ?? [])]
+    .sort((a, b) => b.utilization_pct - a.utilization_pct)
+    .find(
+      (l) =>
+        (rule.window_kind === ANY_WINDOW ||
+          l.window_kind === rule.window_kind) &&
+        (scope.length === 0 || scope.includes(l.provider))
+    );
+}
+
+function choiceLabel(provider: string, kind: string): string {
+  return kind === ANY_WINDOW
+    ? 'Every limit of every provider'
+    : limitName.value(provider, kind);
+}
+
+/** "80.0000" from the wire as "80"; "?" when not set. */
+function plain(value: string | null): string {
+  return value === null ? '?' : String(Number(value));
 }
 
 function thresholds(rule: AlertRule): { warn: string; crit: string } {
   return {
-    warn: rule.warn_threshold ?? rule.threshold ?? '?',
-    crit: rule.crit_threshold ?? '?',
+    warn: plain(rule.warn_threshold ?? rule.threshold),
+    crit: plain(rule.crit_threshold),
   };
 }
 
 function liveValue(rule: AlertRule): string {
   const t = thresholds(rule);
   if (rule.kind === 'limit_pct') {
-    const l = currentLimit(rule.window_kind);
-    if (!l) return '—';
-    return `${formatPct(l.utilization_pct)} · warn ${t.warn}% / crit ${t.crit}%`;
+    const l = currentLimit(rule);
+    if (!l) {
+      if (rule.window_kind === ANY_WINDOW) return 'no limit readings yet';
+      const labels = windowLabelsFrom(providers.value);
+      return `no reading of ${windowLabel(rule.window_kind ?? '', labels)}`;
+    }
+    return `${limitName.value(l.provider, l.window_kind)}: ${formatPct(l.utilization_pct)} · warn ${t.warn}% / crit ${t.crit}%`;
   }
   if (rule.kind === 'burn_rate' && summary.value) {
     const rate = formatTokens(
@@ -205,6 +236,7 @@ async function loadRules(): Promise<void> {
 async function load(): Promise<void> {
   await run(async () => {
     const client = useClient();
+    providers.value = await client.v2Providers().catch(() => []);
     summary.value = await client.summaryNow();
     machines.value = await client.machines();
     await loadRules();
@@ -213,19 +245,24 @@ async function load(): Promise<void> {
 }
 
 async function loadFormHistory(): Promise<void> {
-  if (draft.value.kind !== 'limit_pct') {
+  const window = draftWindow.value;
+  if (
+    draft.value.kind !== 'limit_pct' ||
+    !window ||
+    window.kind === ANY_WINDOW
+  ) {
     formHistory.value = [];
     return;
   }
   try {
-    const rows = await useClient().limitsHistory(draft.value.window_kind, 24);
+    const rows = await useClient().limitsHistory(window.provider, window.kind);
     formHistory.value = rows.map((r) => r.utilization_pct);
   } catch {
     formHistory.value = [];
   }
 }
 
-watch(() => [draft.value.kind, draft.value.window_kind], loadFormHistory);
+watch(() => [draft.value.kind, draftWindow.value], loadFormHistory);
 
 async function create(): Promise<void> {
   createError.value = '';
@@ -259,16 +296,26 @@ async function create(): Promise<void> {
     }
   }
 
+  const window = meta.window ? draftWindow.value : undefined;
+  if (meta.window && !window) {
+    createError.value = 'No provider has reported a limit yet.';
+    return;
+  }
+
   await useClient().createAlertRule({
     name,
     kind: draft.value.kind,
     warn_threshold: meta.threshold ? draft.value.warn : null,
     crit_threshold: meta.threshold ? draft.value.crit : null,
-    window_kind: meta.window ? draft.value.window_kind : null,
+    window_kind: window?.kind ?? null,
     channels,
     cooldown_seconds: 3600,
     enabled: true,
-    config: buildAlertConfig(filterDraft.value),
+    // The chosen window belongs to a provider; a typed filter still wins.
+    config: buildAlertConfig({
+      ...filterDraft.value,
+      provider: filterDraft.value.provider.trim() || (window?.provider ?? ''),
+    }),
   });
   draft.value.name = '';
   for (const dim of FILTER_DIMENSIONS) filterDraft.value[dim] = '';
@@ -303,10 +350,7 @@ function toggleExpand(id: number): void {
   expanded.value = next;
 }
 
-onMounted(() => {
-  void load();
-  void loadFormHistory();
-});
+onMounted(load);
 </script>
 
 <template>
@@ -331,9 +375,13 @@ onMounted(() => {
             {{ m.label }}
           </option>
         </select>
-        <select v-if="draftMeta.window" v-model="draft.window_kind">
-          <option v-for="w in WINDOWS" :key="w" :value="w">
-            {{ windowLabel(w) }}
+        <select v-if="draftMeta.window" v-model="draft.window">
+          <option
+            v-for="(w, i) in windows"
+            :key="`${w.provider}-${w.kind}`"
+            :value="i"
+          >
+            {{ choiceLabel(w.provider, w.kind) }}
           </option>
         </select>
         <label v-if="draftMeta.threshold" class="threshold">
@@ -382,12 +430,10 @@ onMounted(() => {
         </button>
         <span v-if="testStatus" class="muted small">{{ testStatus }}</span>
       </div>
-      <div
-        v-if="draft.kind === 'limit_pct' && formHistory.length > 1"
-        class="spark"
-      >
+      <div v-if="draftWindow && formHistory.length > 1" class="spark">
         <span class="muted"
-          >{{ windowLabel(draft.window_kind) }} (last 24h):</span
+          >{{ limitName(draftWindow.provider, draftWindow.kind) }} (last
+          24h):</span
         >
         <Sparkline :values="formHistory" :max="100" color="var(--series-1)" />
       </div>
@@ -554,7 +600,8 @@ h3 {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  max-width: 320px;
+  max-width: 480px;
+  white-space: nowrap;
   margin-bottom: 0.75rem;
   font-size: 0.85rem;
 }

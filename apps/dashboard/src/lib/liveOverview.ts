@@ -1,6 +1,7 @@
 // Live-overview display helpers, extracted from NowView so the derivations are
 // unit-testable. Mirrors GET /api/v2/summary/live-overview (Task 73).
 import type { LiveOverviewResponse, ProviderLimitLive } from '@/api/client';
+import type { StreamMessage } from '@/api/types';
 
 export interface LiveOverviewSummary {
   burnRatePerMin: number;
@@ -43,7 +44,24 @@ export function summarizeLiveOverview(
   };
 }
 
-// A short label for a provider limit window and its utilization.
-export function limitLabel(limit: ProviderLimitLive): string {
-  return `${limit.provider} · ${limit.window_kind}: ${limit.utilization_pct.toFixed(0)}%`;
+// A short label for a provider limit window and its utilization. ``name`` turns
+// a provider and a window kind into words.
+export function limitLabel(
+  limit: ProviderLimitLive,
+  name: (provider: string, windowKind: string) => string
+): string {
+  return `${name(limit.provider, limit.window_kind)}: ${limit.utilization_pct.toFixed(0)}%`;
+}
+
+const FEED_WORDS: Record<string, [one: string, many: string]> = {
+  events: ['new call', 'new calls'],
+  events_v2: ['new call', 'new calls'],
+  limits: ['limit reading', 'limit readings'],
+};
+
+/** One line of the live feed, without the message types of the wire. */
+export function feedText(message: StreamMessage): string {
+  const [one, many] = FEED_WORDS[message.type] ?? ['update', 'updates'];
+  const what = message.accepted === 1 ? one : many;
+  return `${message.machine || 'unknown computer'}: ${message.accepted} ${what}`;
 }

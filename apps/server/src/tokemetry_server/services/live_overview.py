@@ -2,7 +2,7 @@
 
 Composes the dashboard front-page snapshot from the v2 query framework so it
 honors the uniform dimension filters: a filtered token burn rate, per-provider
-live limits (with a burn-based exhaustion estimate bounded by the window reset),
+live limits (with an exhaustion estimate bounded by the window reset),
 and today's usage composition by native model. Read-only; the caller owns the
 session.
 """
@@ -61,26 +61,33 @@ class LiveOverview:
     unknown_usage_calls_today: int = 0
 
 
-async def _filtered_burn_rate(
+async def _filtered_burn_rates(
     session: AsyncSession,
     filters: QueryFilters,
     now: datetime,
     window_minutes: int,
-) -> float:
-    """Tokens/min over the trailing window, honoring the dimension filters."""
+) -> dict[str, float]:
+    """Tokens/min per provider over the trailing window, honoring the filters."""
     since = now - timedelta(minutes=window_minutes)
     rows = await grouped_usage(session, "provider", since, now, filters)
-    total = sum(row.total_tokens for row in rows)
-    return total / window_minutes
+    return {row.key: row.total_tokens / window_minutes for row in rows}
 
 
 def _limit_live(
-    snapshot: models.LimitSnapshot, burn_per_min: float, now: datetime
+    snapshot: models.LimitSnapshot,
+    burn_per_min: float,
+    now: datetime,
+    forecast_at: datetime | None,
 ) -> ProviderLimitLive:
+    """One limit's state; ``burn_per_min`` is that of the limit's own provider.
+
+    With a remaining token amount the estimate is remaining / burn; a limit that
+    only reports a percentage uses ``forecast_at``, the trend of its readings.
+    """
     resets_at, _ = analytics.roll_reset_forward(snapshot.window_kind, snapshot.resets_at, now)
     remaining = snapshot.remaining
     unit = snapshot.unit
-    predicted: datetime | None = None
+    predicted = forecast_at if remaining is None else None
     if remaining is not None and burn_per_min > 0 and unit in _TOKEN_UNITS:
         minutes_left = float(remaining) / burn_per_min
         candidate = now + timedelta(minutes=minutes_left)
@@ -107,13 +114,25 @@ async def build_live_overview(
     burn_window_minutes: int = BURN_WINDOW_MINUTES,
 ) -> LiveOverview:
     """Build the filtered live overview at ``now``."""
-    burn = await _filtered_burn_rate(session, filters, now, burn_window_minutes)
+    burn = await _filtered_burn_rates(session, filters, now, burn_window_minutes)
 
     limits = await analytics.current_limits(session, now)
     if filters.provider is not None:
         limits = [lim for lim in limits if lim.provider == filters.provider]
+    forecasts: dict[tuple[str, str], datetime | None] = {}
+    for forecast in await analytics.forecast_exhaustions(session, now):
+        window = (forecast.stream.provider, forecast.stream.window_kind)
+        forecasts.setdefault(window, forecast.predicted_exhaustion_at)
     provider_limits = sorted(
-        (_limit_live(lim, burn, now) for lim in limits),
+        (
+            _limit_live(
+                lim,
+                burn.get(lim.provider, 0.0),
+                now,
+                forecasts.get((lim.provider, lim.window_kind)),
+            )
+            for lim in limits
+        ),
         key=lambda item: (item.provider, item.window_kind),
     )
 
@@ -130,7 +149,7 @@ async def build_live_overview(
 
     return LiveOverview(
         now=now,
-        burn_rate_per_min=burn,
+        burn_rate_per_min=sum(burn.values()),
         provider_limits=provider_limits,
         today_by_model=today_by_model,
         unknown_usage_calls_today=unknown,

@@ -235,6 +235,17 @@ class ImportResponse(BaseModel):
     changes: list[ImportChangeOut]
 
 
+class PriceUpdatesOut(BaseModel):
+    """When the prices were last checked and changed by themselves."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    interval_hours: float
+    checked_at: UtcDatetime | None
+    changed_at: UtcDatetime | None
+
+
 class RateCardOut(BaseModel):
     """One stored rate card (the v2 per-unit pricing grain)."""
 
@@ -457,6 +468,13 @@ class AttemptOut(BaseModel):
     # upstream request were merged into this one row; ``source`` is the one
     # whose token numbers the row carries.
     sources: list[str]
+    #: API spend and subscription value from the computed costs; two figures
+    #: that must never be added (D-007). ``cost_usd`` is the old v1 column and
+    #: empty for events ingested through v2.
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
+    #: ``priced``, ``unpriced``, ...; null until the cost worker has run.
+    cost_status: str | None = None
 
 
 class AttemptsResponse(BaseModel):
@@ -486,6 +504,13 @@ class RequestOut(BaseModel):
     ts_last: UtcDatetime | None
     total_tokens: int
     cost_usd: Decimal | None
+    #: API spend and subscription value from the computed costs; two figures
+    #: that must never be added (D-007). ``cost_usd`` is the old v1 column and
+    #: empty for events ingested through v2.
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
+    #: Attempts without a known price, missing from both sums.
+    unpriced_event_count: int = 0
 
 
 class RequestsResponse(BaseModel):
@@ -521,6 +546,13 @@ class SessionOut(BaseModel):
     ts_first: UtcDatetime | None
     ts_last: UtcDatetime | None
     primary_project: str | None = None
+    #: API spend and subscription value from the computed costs; two figures
+    #: that must never be added (D-007). ``cost_usd`` is the old v1 column and
+    #: empty for events ingested through v2.
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
+    #: Attempts without a known price, missing from both sums.
+    unpriced_event_count: int = 0
 
 
 class SessionsResponse(BaseModel):

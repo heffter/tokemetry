@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LiveOverviewResponse } from '@/api/client';
-import { limitLabel, summarizeLiveOverview } from './liveOverview';
+import { feedText, limitLabel, summarizeLiveOverview } from './liveOverview';
 
 function overview(): LiveOverviewResponse {
   return {
@@ -71,8 +71,24 @@ describe('summarizeLiveOverview', () => {
 
 describe('limitLabel', () => {
   it('formats provider, window, and utilization', () => {
-    expect(limitLabel(overview().provider_limits[0])).toBe(
-      'anthropic · five_hour: 50%'
+    const name = (provider: string, kind: string) => `<${provider} ${kind}>`;
+    expect(limitLabel(overview().provider_limits[0], name)).toBe(
+      '<anthropic five_hour>: 50%'
+    );
+  });
+});
+
+describe('feedText', () => {
+  it('says what arrived, never the message type', () => {
+    const base = { machine: 'workstation', accepted: 3 };
+    expect(feedText({ ...base, type: 'events_v2' })).toBe(
+      'workstation: 3 new calls'
+    );
+    expect(feedText({ ...base, type: 'limits', accepted: 1 })).toBe(
+      'workstation: 1 limit reading'
+    );
+    expect(feedText({ ...base, type: 'some_new_type' })).toBe(
+      'workstation: 3 updates'
     );
   });
 });

@@ -2,27 +2,41 @@
 import DocsLayout from "../../layouts/DocsLayout.astro";
 ---
 
-<DocsLayout title="Architecture" description="tokemetry is a self-hosted telemetry path from local Claude Code usage evidence to private server analytics.">
-  <h2>Runtime model</h2>
+<DocsLayout title="Architecture" description="How usage gets from your AI tools to your own server, whatever the provider.">
+  <h2>Four ways in</h2>
+  <ol>
+    <li>
+      <strong>Collector.</strong> A Python program for Windows, Linux and macOS. It reads local transcripts and sends usage to the server. If the server is not reachable, it keeps the events in a local queue and sends them later. Its only built-in usage source today is Claude Code. It can also show limit gauges: Anthropic subscription (on by default), OpenAI Codex and Z.ai coding plan (off by default).
+    </li>
+    <li>
+      <strong>Gateway.</strong> <a href="https://github.com/heffter/aiProviderProxy">aiProviderProxy</a> sends the usage of whatever tools go through it, for any provider.
+    </li>
+    <li>
+      <strong>OpenTelemetry.</strong> An OTLP/HTTP JSON receiver for GenAI spans. Off by default.
+    </li>
+    <li>
+      <strong>HTTP API.</strong> <code>POST /api/v2/ingest/events</code>, for your own code.
+    </li>
+  </ol>
+
+  <pre class="code-block"><code>collector | gateway | OpenTelemetry | HTTP API
+        |
+tokemetry server (one container, SQLite or Postgres)
+        |
+Dashboard / REST API / WebSocket / CSV / alerts</code></pre>
+
+  <h2>The server</h2>
   <p>
-    Collectors run on each development machine. They read local usage metadata, normalize counters, queue events when offline, and send idempotent ingest requests to a private server.
+    The server removes duplicate events, prices the usage, rolls it up by day and keeps it. The data model, the dashboard and the prices do not depend on one provider. Prices come from a public list (LiteLLM) and a curated one, checked every day. You can add your own rates. Usage of an unknown provider is shown as unpriced, never as $0. API spend and subscription value are kept apart.
   </p>
 
-  <pre class="code-block"><code>Claude Code JSONL / stats cache / OAuth limit source
-        |
-Collector daemon + local SQLite queue
-        | WireGuard or HTTPS
-FastAPI server + Postgres
-        |
-Dashboard / REST API / WebSocket / alerts</code></pre>
-
-  <h2>Repository boundaries</h2>
+  <h2>Dashboard pages</h2>
   <p>
-    Shared models and provider abstractions live in <code>packages/core</code>. The collector belongs in <code>apps/collector</code>, ingest and analytics in <code>apps/server</code>, the product dashboard in <code>apps/dashboard</code>, and this public website in <code>apps/website</code>.
+    Now, Trends, Breakdowns, Costs, Requests, Sessions, Blocks, Limits, Machines, Sources, Data quality, Pricing, Report, Alerts and Settings.
   </p>
 
-  <h2>Provider strategy</h2>
+  <h2>Repository</h2>
   <p>
-    Claude Code is the first target because subscription-window visibility is the immediate need. Provider abstractions keep pricing, provenance, and collection logic from becoming Claude-specific throughout the core.
+    The collector is in <code>apps/collector</code>, the server in <code>apps/server</code>, the dashboard in <code>apps/dashboard</code>, shared models in <code>packages/core</code>, API clients in <code>packages/clients</code> and this website in <code>apps/website</code>.
   </p>
 </DocsLayout>

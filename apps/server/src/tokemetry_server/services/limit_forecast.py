@@ -10,6 +10,8 @@ to any provider limit stream (FR-LIMIT-008). Each forecast:
 - carries a **confidence** derived from sample density and the span of the
   readings, and yields ``unavailable`` rather than a guess when there is too
   little history (FR-DIM-010 semantics);
+- looks at the **current period** only: readings from before the last reset
+  belong to a window that is gone, and would hide the new rise;
 - is **period-aware**: when the window resets before the extrapolated
   exhaustion, ``will_reset_first`` flags that the limit will not be hit this
   period, which matters for both rolling and calendar windows.
@@ -80,6 +82,12 @@ def forecast_stream(snapshots: list[models.LimitSnapshot]) -> LimitForecast:
     ordered = sorted(snapshots, key=lambda s: _as_utc(s.ts))
     key = stream_key(ordered[0])
     last = ordered[-1]
+    # A reading whose window had already reset by the last one is history.
+    ordered = [
+        s
+        for s in ordered
+        if s.resets_at is None or s is last or _as_utc(s.resets_at) > _as_utc(last.ts)
+    ]
     utilization = float(last.utilization_pct)
     resets_at = _as_utc(last.resets_at) if last.resets_at is not None else None
     span_minutes = (

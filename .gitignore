@@ -9,6 +9,7 @@
 .claude/settings.local.json
 .claude/worktrees/
 local-collector.toml
+deploy/standalone/tokemetry.env
 deploy/synology/tokemetry.env
 deploy/synology/data/
 deploy/synology/backups/

@@ -31,6 +31,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.types import Scope
 from tokemetry_core.models import UsageEvent
 
+from tokemetry_server import __version__
 from tokemetry_server.api import alerts, ingest, pricing, query, stream, tokens, v2
 from tokemetry_server.api.auth import is_known_token
 from tokemetry_server.api.body_limit import BodyLimitMiddleware
@@ -51,10 +52,16 @@ from tokemetry_server.providers import build_registry
 from tokemetry_server.services.alerting.engine import AlertEngine
 from tokemetry_server.services.alerting.notifiers import build_notifiers
 from tokemetry_server.services.alerting.seed import seed_default_alert_rules
+from tokemetry_server.services.billing_mode import settle_known_plans
 from tokemetry_server.services.broadcast import Broadcaster
 from tokemetry_server.services.channel_config import resolve_channel_settings
 from tokemetry_server.services.cost import CostEngine
 from tokemetry_server.services.cost_worker import sweep_uncosted_costs
+from tokemetry_server.services.litellm_sync import PriceListError
+from tokemetry_server.services.price_updates import (
+    load_shipped_prices,
+    update_prices_if_due,
+)
 from tokemetry_server.services.pricing_repo import load_pricing_table, seed_default_pricing
 from tokemetry_server.services.rate_limit import RateLimiter
 from tokemetry_server.services.registries import seed_default_providers
@@ -156,6 +163,10 @@ async def sweep_costs_in_chunks(
     return priced
 
 
+#: Pause between two sweeps while there is more to price.
+_COST_BACKLOG_SECONDS = 1.0
+
+
 async def _cost_loop(
     session_factory: async_sessionmaker[AsyncSession],
     interval: float,
@@ -164,12 +175,25 @@ async def _cost_loop(
     roots: Sequence[str],
 ) -> None:
     """Periodically price uncosted events out of the ingest path (FR-COST-009)."""
+    delay = interval
+    settled = False
     while True:
-        await asyncio.sleep(interval)
+        await asyncio.sleep(delay)
+        delay = interval
         try:
-            await sweep_costs_in_chunks(
+            if not settled:
+                async with session_factory() as session:
+                    await settle_known_plans(
+                        session, billing_mode_overrides, datetime.now(UTC)
+                    )
+                    await session.commit()
+                settled = True
+            priced = await sweep_costs_in_chunks(
                 session_factory, batch_size, billing_mode_overrides, roots
             )
+            if priced >= batch_size:
+                # A backlog, such as the history of a new collector: go on soon.
+                delay = min(interval, _COST_BACKLOG_SECONDS)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -226,6 +250,33 @@ async def _backup_loop(source: Path, directory: Path, settings: Settings) -> Non
         await asyncio.sleep(_BACKUP_CHECK_SECONDS)
 
 
+#: Seconds after the start, and between two looks whether a price check is due.
+#: A failed check is therefore repeated after this time.
+_PRICE_CHECK_SECONDS = 1800.0
+_PRICE_FIRST_CHECK_SECONDS = 20.0
+
+
+async def _price_loop(
+    app: FastAPI, client: httpx.AsyncClient, interval: timedelta, replace_cost_fn: bool
+) -> None:
+    """Fetch the public price list whenever a check is due."""
+    session_factory: async_sessionmaker[AsyncSession] = app.state.session_factory
+    delay = _PRICE_FIRST_CHECK_SECONDS
+    while True:
+        await asyncio.sleep(delay)
+        delay = _PRICE_CHECK_SECONDS
+        try:
+            update = await update_prices_if_due(session_factory, client, interval)
+            if replace_cost_fn and update is not None and (update.added or update.changed):
+                async with session_factory() as session:
+                    table = await load_pricing_table(session)
+                app.state.cost_fn = CostEngine(table, build_registry()).cost
+        except PriceListError as exc:
+            logger.warning("prices not updated, trying again later: {}", exc)
+        except Exception as exc:
+            logger.error("price update failed: {}", exc)
+
+
 def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) -> FastAPI:
     """Build the FastAPI application.
 
@@ -244,6 +295,10 @@ def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) 
         engine = create_engine(resolved)
         session_factory = create_session_factory(engine)
         dialect_name = engine.dialect.name
+        if resolved.price_updates_enabled:
+            async with session_factory() as price_session:
+                await load_shipped_prices(price_session, datetime.now(UTC))
+                await price_session.commit()
         if cost_fn is not None:
             active_cost_fn: CostFn = cost_fn
         else:
@@ -305,6 +360,16 @@ def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) 
                     resolved.project_root_markers,
                 )
             )
+        price_task: asyncio.Task[None] | None = None
+        if resolved.price_updates_enabled:
+            price_task = asyncio.create_task(
+                _price_loop(
+                    app,
+                    http_client,
+                    timedelta(hours=resolved.price_updates_interval_hours),
+                    replace_cost_fn=cost_fn is None,
+                )
+            )
         backup_task: asyncio.Task[None] | None = None
         if resolved.backup_dir is not None:
             database = sqlite_path(resolved.database_url)
@@ -330,6 +395,10 @@ def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) 
         try:
             yield
         finally:
+            if price_task is not None:
+                price_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await price_task
             if backup_task is not None:
                 backup_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -351,7 +420,7 @@ def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) 
 
     app = FastAPI(
         title="tokemetry",
-        version="0.1.0",
+        version=__version__,
         summary="Self-hosted multi-machine AI token usage tracking",
         description=(
             "Two API versions coexist during the provider-neutral migration "

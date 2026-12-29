@@ -16,7 +16,10 @@ from tokemetry_server.api.schemas import (
     IngestResult,
     LimitsIngest,
 )
-from tokemetry_server.db.backfill import COLLECTOR_SOURCE_NAME
+from tokemetry_server.db.backfill import (
+    COLLECTOR_SOURCE_NAME,
+    LEGACY_COLLECTOR_SOURCE_NAME,
+)
 from tokemetry_server.scopes import INGEST_EVENTS
 from tokemetry_server.services.ingest import IngestService
 from tokemetry_server.services.validation import ValidationError
@@ -26,7 +29,9 @@ router = APIRouter(prefix="/api/v1/ingest", tags=["ingest"])
 
 def _check_source(principal: Principal, machine: str) -> None:
     """Hold a restricted token to its machines; v1 reports carry no source."""
-    require_allowed_source(principal, (machine, COLLECTOR_SOURCE_NAME))
+    require_allowed_source(
+        principal, (machine, COLLECTOR_SOURCE_NAME, LEGACY_COLLECTOR_SOURCE_NAME)
+    )
 
 
 async def _publish(request: Request, message: dict[str, object]) -> None:

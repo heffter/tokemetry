@@ -87,6 +87,7 @@ async def delete_data(
             datetime.now(UTC),
             request.app.state.dialect_name,
             recompute_rollups=payload.recompute_rollups,
+            roots=request.app.state.settings.project_root_markers,
         )
         return DeletionResponse(
             executed=True,

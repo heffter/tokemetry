@@ -8,7 +8,7 @@ import AsyncState from '@/components/AsyncState.vue';
 import FilterBar from '@/components/FilterBar.vue';
 import { useClient } from '@/composables/useApi';
 import { useAsync } from '@/composables/useAsync';
-import { formatPct, formatTokens } from '@/lib/format';
+import { formatCost, formatPct, formatTokens } from '@/lib/format';
 import { presetRange } from '@/lib/filters';
 import type { UsageFilter } from '@/lib/filters';
 import type { Report, ReportDimension } from '@/api/types';
@@ -96,6 +96,11 @@ onMounted(load);
             label="Tokens in range"
             :value="formatTokens(report.scorecard.total_tokens)"
             :sub="`${report.scorecard.session_count} sessions · ${report.scorecard.machine_count} machine(s)`"
+          />
+          <StatTile
+            label="API spend"
+            :value="formatCost(report.scorecard.actual_spend_usd)"
+            :sub="`beside ${formatCost(report.scorecard.subscription_value_usd)} subscription value`"
           />
           <StatTile
             label="Cache-hit-rate"

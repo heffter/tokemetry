@@ -412,6 +412,17 @@
       "AnomalyOut": {
         "description": "One flagged session and why it stood out.",
         "properties": {
+          "actual_spend_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend Usd"
+          },
           "cache_hit_rate": {
             "title": "Cache Hit Rate",
             "type": "number"
@@ -452,6 +463,17 @@
           "severity_score": {
             "title": "Severity Score",
             "type": "number"
+          },
+          "subscription_value_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Usd"
           },
           "total_tokens": {
             "title": "Total Tokens",
@@ -501,6 +523,18 @@
         "additionalProperties": false,
         "description": "One final attempt event with lifecycle and usage fields (FR-QUERY-002).",
         "properties": {
+          "actual_spend_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend Usd"
+          },
           "agent_id": {
             "anyOf": [
               {
@@ -523,6 +557,17 @@
           "cache_write_short_tokens": {
             "title": "Cache Write Short Tokens",
             "type": "integer"
+          },
+          "cost_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Status"
           },
           "cost_usd": {
             "anyOf": [
@@ -647,6 +692,18 @@
               }
             ],
             "title": "Span Id"
+          },
+          "subscription_value_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Usd"
           },
           "success": {
             "title": "Success",
@@ -807,6 +864,18 @@
       "BlockOut": {
         "description": "One reconstructed 5-hour usage block.",
         "properties": {
+          "actual_spend_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend Usd"
+          },
           "cost_usd": {
             "anyOf": [
               {
@@ -841,6 +910,18 @@
           "start": {
             "title": "Start",
             "type": "string"
+          },
+          "subscription_value_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Usd"
           },
           "total_tokens": {
             "title": "Total Tokens",
@@ -1184,18 +1265,21 @@
         "properties": {
           "cache_read_tokens": {
             "default": 0,
+            "maximum": 1000000000000000.0,
             "minimum": 0.0,
             "title": "Cache Read Tokens",
             "type": "integer"
           },
           "cache_write_long_tokens": {
             "default": 0,
+            "maximum": 1000000000000000.0,
             "minimum": 0.0,
             "title": "Cache Write Long Tokens",
             "type": "integer"
           },
           "cache_write_short_tokens": {
             "default": 0,
+            "maximum": 1000000000000000.0,
             "minimum": 0.0,
             "title": "Cache Write Short Tokens",
             "type": "integer"
@@ -1207,6 +1291,7 @@
           },
           "input_tokens": {
             "default": 0,
+            "maximum": 1000000000000000.0,
             "minimum": 0.0,
             "title": "Input Tokens",
             "type": "integer"
@@ -1225,6 +1310,7 @@
           },
           "output_tokens": {
             "default": 0,
+            "maximum": 1000000000000000.0,
             "minimum": 0.0,
             "title": "Output Tokens",
             "type": "integer"
@@ -1237,6 +1323,7 @@
           },
           "total_tokens": {
             "default": 0,
+            "maximum": 1000000000000000.0,
             "minimum": 0.0,
             "title": "Total Tokens",
             "type": "integer"
@@ -2868,6 +2955,18 @@
             "title": "Session Count",
             "type": "integer"
           },
+          "subscription_value_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Usd"
+          },
           "total_tokens": {
             "title": "Total Tokens",
             "type": "integer"
@@ -2890,7 +2989,7 @@
         "type": "object"
       },
       "PredictionOut": {
-        "description": "Extrapolated exhaustion for a limit window.",
+        "description": "The limit window, of any provider, that will run out first.",
         "properties": {
           "predicted_exhaustion_at": {
             "anyOf": [
@@ -2902,6 +3001,10 @@
               }
             ],
             "title": "Predicted Exhaustion At"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
           },
           "resets_at": {
             "anyOf": [
@@ -2928,6 +3031,7 @@
           }
         },
         "required": [
+          "provider",
           "window_kind",
           "utilization_pct",
           "slope_pct_per_min",
@@ -3041,6 +3145,50 @@
           "cache_write_long_per_mtok"
         ],
         "title": "PriceRowIn",
+        "type": "object"
+      },
+      "PriceUpdatesOut": {
+        "additionalProperties": false,
+        "description": "When the prices were last checked and changed by themselves.",
+        "properties": {
+          "changed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed At"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "interval_hours": {
+            "title": "Interval Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "enabled",
+          "interval_hours",
+          "checked_at",
+          "changed_at"
+        ],
+        "title": "PriceUpdatesOut",
         "type": "object"
       },
       "PricingOut": {
@@ -3916,6 +4064,18 @@
         "additionalProperties": false,
         "description": "A logical request with its attempt-chain aggregates (FR-TRACE-007/012).",
         "properties": {
+          "actual_spend_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend Usd"
+          },
           "attempt_count": {
             "title": "Attempt Count",
             "type": "integer"
@@ -3988,6 +4148,18 @@
             ],
             "title": "Session Id"
           },
+          "subscription_value_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Usd"
+          },
           "total_tokens": {
             "title": "Total Tokens",
             "type": "integer"
@@ -4013,6 +4185,11 @@
               }
             ],
             "title": "Ts Last"
+          },
+          "unpriced_event_count": {
+            "default": 0,
+            "title": "Unpriced Event Count",
+            "type": "integer"
           },
           "winning_attempt_id": {
             "anyOf": [
@@ -4533,6 +4710,11 @@
       "ScorecardOut": {
         "description": "Global optimization scorecard.",
         "properties": {
+          "actual_spend_usd": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Actual Spend Usd",
+            "type": "string"
+          },
           "cache_hit_rate": {
             "title": "Cache Hit Rate",
             "type": "number"
@@ -4576,6 +4758,11 @@
           "sidechain_share": {
             "title": "Sidechain Share",
             "type": "number"
+          },
+          "subscription_value_usd": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Subscription Value Usd",
+            "type": "string"
           },
           "top_models": {
             "items": {
@@ -4622,7 +4809,9 @@
           "unattributed_share",
           "session_count",
           "machine_count",
-          "top_models"
+          "top_models",
+          "actual_spend_usd",
+          "subscription_value_usd"
         ],
         "title": "ScorecardOut",
         "type": "object"
@@ -4713,6 +4902,18 @@
       "SessionEventOut": {
         "description": "One usage event in a session drill-down (metadata only).",
         "properties": {
+          "actual_spend_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend Usd"
+          },
           "cache_read_tokens": {
             "title": "Cache Read Tokens",
             "type": "integer"
@@ -4748,6 +4949,18 @@
           "output_tokens": {
             "title": "Output Tokens",
             "type": "integer"
+          },
+          "subscription_value_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Usd"
           },
           "total_tokens": {
             "title": "Total Tokens",
@@ -5047,7 +5260,7 @@
       },
       "SourceUpdateRequest": {
         "additionalProperties": false,
-        "description": "Mutable source fields (label and billing mode); event identity is fixed.",
+        "description": "Mutable source fields; event identity is fixed.\n\n``revoked: false`` undoes ``POST /sources/{id}/revoke``.",
         "properties": {
           "billing_mode": {
             "anyOf": [
@@ -5059,6 +5272,17 @@
               }
             ],
             "title": "Billing Mode"
+          },
+          "revoked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked"
           },
           "token_label": {
             "anyOf": [
@@ -5172,6 +5396,18 @@
             ],
             "title": "Cost Usd"
           },
+          "subscription_value_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Usd"
+          },
           "total_tokens": {
             "title": "Total Tokens",
             "type": "integer"
@@ -5186,7 +5422,7 @@
         "type": "object"
       },
       "TokenCreateRequest": {
-        "description": "Request to mint an API token.\n\n``scopes`` default to the full set when omitted (compatibility with\npre-scope clients); ``source_allowlist`` optionally restricts which\nreporting sources the token may ingest for.",
+        "description": "Request to mint an API token.\n\n``scopes`` default to those of a collector, ``ingest:events`` and\n``ingest:limits``; ``source_allowlist`` optionally restricts which reporting\nsources the token may ingest for.",
         "properties": {
           "label": {
             "title": "Label",
@@ -5198,6 +5434,7 @@
                 "items": {
                   "type": "string"
                 },
+                "minItems": 1,
                 "type": "array"
               },
               {
@@ -5212,6 +5449,7 @@
                 "items": {
                   "type": "string"
                 },
+                "minItems": 1,
                 "type": "array"
               },
               {
@@ -5422,6 +5660,23 @@
             "title": "Output Tokens",
             "type": "integer"
           },
+          "reasoning_tokens": {
+            "default": 0,
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          },
+          "subscription_value_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Usd"
+          },
           "total_tokens": {
             "title": "Total Tokens",
             "type": "integer"
@@ -5446,18 +5701,21 @@
         "properties": {
           "cache_read_tokens": {
             "default": 0,
+            "maximum": 1000000000000.0,
             "minimum": 0.0,
             "title": "Cache Read Tokens",
             "type": "integer"
           },
           "cache_write_long_tokens": {
             "default": 0,
+            "maximum": 1000000000000.0,
             "minimum": 0.0,
             "title": "Cache Write Long Tokens",
             "type": "integer"
           },
           "cache_write_short_tokens": {
             "default": 0,
+            "maximum": 1000000000000.0,
             "minimum": 0.0,
             "title": "Cache Write Short Tokens",
             "type": "integer"
@@ -5511,6 +5769,7 @@
           },
           "input_tokens": {
             "default": 0,
+            "maximum": 1000000000000.0,
             "minimum": 0.0,
             "title": "Input Tokens",
             "type": "integer"
@@ -5528,6 +5787,7 @@
           },
           "output_tokens": {
             "default": 0,
+            "maximum": 1000000000000.0,
             "minimum": 0.0,
             "title": "Output Tokens",
             "type": "integer"
@@ -5664,18 +5924,21 @@
           "cache_read_tokens": {
             "default": 0,
             "description": "Input tokens served from the prompt cache. These are not part of input_tokens.",
+            "maximum": 1000000000000,
             "minimum": 0,
             "title": "Cache Read Tokens",
             "type": "integer"
           },
           "cache_write_long_tokens": {
             "default": 0,
+            "maximum": 1000000000000,
             "minimum": 0,
             "title": "Cache Write Long Tokens",
             "type": "integer"
           },
           "cache_write_short_tokens": {
             "default": 0,
+            "maximum": 1000000000000,
             "minimum": 0,
             "title": "Cache Write Short Tokens",
             "type": "integer"
@@ -5730,6 +5993,7 @@
           "input_tokens": {
             "default": 0,
             "description": "Input tokens excluding cache reads and cache writes. Each counter is priced separately, so for providers that report cached tokens inside the prompt count (OpenAI-format), send prompt tokens minus cached tokens.",
+            "maximum": 1000000000000,
             "minimum": 0,
             "title": "Input Tokens",
             "type": "integer"
@@ -5807,6 +6071,7 @@
           },
           "output_tokens": {
             "default": 0,
+            "maximum": 1000000000000,
             "minimum": 0,
             "title": "Output Tokens",
             "type": "integer"
@@ -5870,6 +6135,7 @@
           },
           "reasoning_tokens": {
             "default": 0,
+            "maximum": 1000000000000,
             "minimum": 0,
             "title": "Reasoning Tokens",
             "type": "integer"
@@ -6305,6 +6571,23 @@
             ],
             "title": "Subscription Monthly Usd"
           },
+          "subscription_value_multiple": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Multiple"
+          },
+          "subscription_value_usd": {
+            "default": "0",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Subscription Value Usd",
+            "type": "string"
+          },
           "total_cost_usd": {
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Total Cost Usd",
@@ -6335,6 +6618,18 @@
       "tokemetry_server__api__schemas_query__SessionOut": {
         "description": "Aggregated session summary.",
         "properties": {
+          "actual_spend_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend Usd"
+          },
           "cost_usd": {
             "anyOf": [
               {
@@ -6388,6 +6683,18 @@
           "started_at": {
             "title": "Started At",
             "type": "string"
+          },
+          "subscription_value_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Usd"
           },
           "total_tokens": {
             "title": "Total Tokens",
@@ -6477,6 +6784,18 @@
         "additionalProperties": false,
         "description": "A session rollup keyed by scoped identity (FR-TRACE-010/011).",
         "properties": {
+          "actual_spend_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Spend Usd"
+          },
           "attempt_count": {
             "title": "Attempt Count",
             "type": "integer"
@@ -6520,6 +6839,18 @@
             "title": "Source",
             "type": "string"
           },
+          "subscription_value_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Value Usd"
+          },
           "total_tokens": {
             "title": "Total Tokens",
             "type": "integer"
@@ -6545,6 +6876,11 @@
               }
             ],
             "title": "Ts Last"
+          },
+          "unpriced_event_count": {
+            "default": 0,
+            "title": "Unpriced Event Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -6604,7 +6940,7 @@
     "description": "Two API versions coexist during the provider-neutral migration (FR-INGEST-011/014). **v1** (`/api/v1/*`) is the stable collector surface and stays wire-compatible for the whole program. **v2** (`/api/v2/*`) is the provider-neutral surface: batch ingest (`/ingest/events|limits|aggregates`), pre-flight `validate`, the published usage-event JSON schema (`/schemas/usage-event`), and read-only registries. Version is selected by URL path (there is no content negotiation); clients pin a major version and a bearer token, and every response carries an `X-Request-ID`.",
     "summary": "Self-hosted multi-machine AI token usage tracking",
     "title": "tokemetry",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7481,7 +7817,7 @@
     },
     "/api/v1/limits/history": {
       "get": {
-        "description": "Return a window's utilization history over the last ``hours``.",
+        "description": "Return a window's utilization history over the last ``hours``.\n\nGive ``provider`` too: two providers can have a window of the same name.",
         "operationId": "limits_history_api_v1_limits_history_get",
         "parameters": [
           {
@@ -7504,6 +7840,22 @@
               "minimum": 1,
               "title": "Hours",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
             }
           }
         ],
@@ -10462,6 +10814,33 @@
         ]
       }
     },
+    "/api/v2/pricing/updates": {
+      "get": {
+        "description": "Report the automatic price updates: whether they run, and the last ones.",
+        "operationId": "price_updates_endpoint_api_v2_pricing_updates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceUpdatesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Price Updates Endpoint",
+        "tags": [
+          "pricing"
+        ]
+      }
+    },
     "/api/v2/pricing/{rate_card_id}/close": {
       "post": {
         "description": "Close a rate card by setting its effective_to date (audited).",
@@ -11389,7 +11768,7 @@
     },
     "/api/v2/sources/{source_id}": {
       "patch": {
-        "description": "Mutate a source's label and billing mode (event identity unchanged).",
+        "description": "Mutate a source's label, billing mode or revocation (identity unchanged).",
         "operationId": "update_source_api_v2_sources__source_id__patch",
         "parameters": [
           {

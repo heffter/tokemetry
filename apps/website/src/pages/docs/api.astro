@@ -2,19 +2,33 @@
 import DocsLayout from "../../layouts/DocsLayout.astro";
 ---
 
-<DocsLayout title="API-first design" description="tokemetry treats the dashboard as one API consumer, not the only way to read usage telemetry.">
-  <h2>API surfaces</h2>
+<DocsLayout title="API" description="The dashboard uses the same API that you can use. Send usage in, read it out.">
+  <h2>Send usage in</h2>
   <p>
-    The server API is planned around ingest, rollups, limit windows, pricing, burn-rate forecasts, alert state, and machine/provider metadata.
+    <code>POST /api/v2/ingest/events</code> accepts a batch of usage events. Each event has an id, so sending the same event twice does not count it twice. Events from a provider tokemetry does not know are accepted and shown as unpriced.
+  </p>
+  <p>
+    A TypeScript client and a Python client are in <code>packages/clients</code> in the repository. They are not published on npm or PyPI yet.
+  </p>
+  <p>
+    There is also an OTLP/HTTP JSON receiver for GenAI spans. It is off by default: set <code>TOKEMETRY_OTEL_RECEIVER_ENABLED=true</code> to turn it on. Protobuf is not supported.
   </p>
 
-  <h2>Integration posture</h2>
+  <h2>Read it out</h2>
   <p>
-    REST endpoints should expose the same normalized values used by the dashboard. WebSocket streams can support live dashboard updates and external tools that watch current subscription-window status.
+    The REST API gives the same numbers as the dashboard: usage, costs, sessions, limits, machines, sources, pricing and alerts. A WebSocket stream sends live updates. You can also export CSV, and there are Grafana views when you use Postgres.
   </p>
 
-  <h2>Provenance</h2>
+  <h2>Tokens</h2>
   <p>
-    Every aggregate should be explainable. API responses are expected to preserve whether a value came from local logs, stats cache bootstrap, OAuth limit signals, pricing tables, or derived rollups.
+    Each client uses its own token. Create tokens in the dashboard under Settings, API tokens. The kinds are Collector, Gateway, Read only and Administrator. A token without scopes can only upload.
+  </p>
+
+  <h2>More</h2>
+  <p>
+    The guides are on GitHub:
+    <a href="https://github.com/heffter/tokemetry/blob/master/docs/api/ingest-v2.md">sending</a>,
+    <a href="https://github.com/heffter/tokemetry/blob/master/docs/api/query-v2.md">reading</a> and the
+    <a href="https://github.com/heffter/tokemetry/blob/master/packages/clients/README.md">clients</a>.
   </p>
 </DocsLayout>

@@ -23,6 +23,8 @@ class UsageBucketOut(BaseModel):
     cost_usd: Decimal | None
     #: Subscription-equivalent value; separate from cost_usd (D-007).
     subscription_value_usd: Decimal | None = None
+    #: Part of total_tokens; 0 when grouped by session.
+    reasoning_tokens: int = 0
 
 
 class UsageResponse(BaseModel):
@@ -52,8 +54,9 @@ class LimitOut(BaseModel):
 
 
 class PredictionOut(BaseModel):
-    """Extrapolated exhaustion for a limit window."""
+    """The limit window, of any provider, that will run out first."""
 
+    provider: str
     window_kind: str
     utilization_pct: float
     slope_pct_per_min: float
@@ -90,7 +93,9 @@ class OverviewOut(BaseModel):
     cache_write_short_tokens: int
     cache_write_long_tokens: int
     total_tokens: int
+    #: API spend only; the subscription value stands beside it (D-007).
     cost_usd: Decimal | None
+    subscription_value_usd: Decimal | None = None
     session_count: int
     machine_count: int
     first_event: UtcDatetime | None
@@ -106,6 +111,9 @@ class BlockOut(BaseModel):
     cost_usd: Decimal | None
     peak_tokens_per_min: int
     end_utilization_pct: float | None
+    #: From the computed costs, never added (D-007); cost_usd is the v1 figure.
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
 
 
 class SessionOut(BaseModel):
@@ -120,6 +128,9 @@ class SessionOut(BaseModel):
     message_count: int
     total_tokens: int
     cost_usd: Decimal | None
+    #: From the computed costs, never added (D-007); cost_usd is the v1 figure.
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
 
 
 class SessionEventOut(BaseModel):
@@ -134,6 +145,9 @@ class SessionEventOut(BaseModel):
     cache_write_long_tokens: int
     total_tokens: int
     cost_usd: Decimal | None
+    #: From the computed costs, never added (D-007); cost_usd is the v1 figure.
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
 
 
 class SessionStatsOut(BaseModel):
@@ -251,6 +265,9 @@ class AnomalyOut(BaseModel):
     total_tokens: int
     cost_usd: float | None
     cache_hit_rate: float
+    #: From the computed costs, never added (D-007); cost_usd is the v1 figure.
+    actual_spend_usd: float | None = None
+    subscription_value_usd: float | None = None
 
 
 class AnomalyReportOut(BaseModel):
@@ -281,6 +298,9 @@ class ScorecardOut(BaseModel):
     session_count: int
     machine_count: int
     top_models: list[tuple[str, float]]
+    #: The costs of the range; two figures, never added (D-007).
+    actual_spend_usd: Decimal
+    subscription_value_usd: Decimal
 
 
 class DimensionRowOut(BaseModel):

@@ -19,6 +19,7 @@ from tokemetry_core.models import (
     Provenance,
     UsageEvent,
 )
+from tokemetry_core.usage_v2 import MAX_DAY_TOKENS, MAX_EVENT_TOKENS
 
 
 class MachineInfo(BaseModel):
@@ -47,11 +48,11 @@ class UsageEventIn(BaseModel):
     entrypoint: str | None = Field(default=None, max_length=50)
     is_sidechain: bool = False
     session_kind: str | None = Field(default=None, max_length=50)
-    input_tokens: int = Field(ge=0, default=0)
-    output_tokens: int = Field(ge=0, default=0)
-    cache_read_tokens: int = Field(ge=0, default=0)
-    cache_write_short_tokens: int = Field(ge=0, default=0)
-    cache_write_long_tokens: int = Field(ge=0, default=0)
+    input_tokens: int = Field(ge=0, le=MAX_EVENT_TOKENS, default=0)
+    output_tokens: int = Field(ge=0, le=MAX_EVENT_TOKENS, default=0)
+    cache_read_tokens: int = Field(ge=0, le=MAX_EVENT_TOKENS, default=0)
+    cache_write_short_tokens: int = Field(ge=0, le=MAX_EVENT_TOKENS, default=0)
+    cache_write_long_tokens: int = Field(ge=0, le=MAX_EVENT_TOKENS, default=0)
     service_tier: str | None = Field(default=None, max_length=50)
     speed: str | None = Field(default=None, max_length=50)
     provenance: Provenance = Provenance.LOCAL_ESTIMATE
@@ -119,12 +120,12 @@ class DailyAggregateIn(BaseModel):
     provider: str = Field(min_length=1, max_length=50)
     day: date
     native_model: str = Field(min_length=1, max_length=200)
-    input_tokens: int = Field(ge=0, default=0)
-    output_tokens: int = Field(ge=0, default=0)
-    cache_read_tokens: int = Field(ge=0, default=0)
-    cache_write_short_tokens: int = Field(ge=0, default=0)
-    cache_write_long_tokens: int = Field(ge=0, default=0)
-    total_tokens: int = Field(ge=0, default=0)
+    input_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    output_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    cache_read_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    cache_write_short_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    cache_write_long_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
+    total_tokens: int = Field(ge=0, le=MAX_DAY_TOKENS, default=0)
     message_count: int = Field(ge=0, default=0)
 
     def to_core(self, machine: str) -> DailyAggregate:

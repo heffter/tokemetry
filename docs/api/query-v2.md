@@ -73,6 +73,26 @@ upstream request were merged into one row (OQ-001,
 [event-model-v2.md](../architecture/event-model-v2.md#cross-source-merge-oq-001)).
 In CSV the `sources` cell is `;`-joined. Token and cost totals for the request are summed from its attempts.
 
+## Cost fields of attempts, requests and sessions
+
+`/attempts`, `/requests` and `/sessions` report the cost of the active
+`computed_costs` rows as two figures that must never be added:
+
+| Field | Meaning |
+|---|---|
+| `actual_spend_usd` | API spend: what the calls cost |
+| `subscription_value_usd` | calls on a subscription: what they would have cost at API prices |
+| `cost_status` (attempts) | `priced`, `partial`, `estimated`, `unpriced`, `error`; `null` until the server has worked the cost out |
+| `unpriced_event_count` (requests, sessions) | attempts without a known price; they are missing from both figures |
+
+A figure is `null`, not 0, when nothing of its kind is known.
+
+`cost_usd` on these three is a legacy field and usually `null`. It holds the cost
+that the v1 ingest stored with the event, without telling API spend from
+subscription value, and stays only for clients that already read it. It is not
+filled for events from `/api/v2/ingest`, because it could not say which of the two
+it means. Use the two fields above.
+
 ## v1 parity
 
 The v1 `/api/v1` query endpoints are unchanged (the golden suite asserts them

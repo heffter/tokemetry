@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // 5-hour blocks: the current in-progress block as a hero, then history on a
 // real time axis (idle gaps show as gaps) with a range picker and a table.
+// The fixed length comes from the 5-hour limit windows of some subscriptions;
+// the page counts the usage of every provider in such steps and says so.
 import { computed, onMounted, ref } from 'vue';
 import EChart from '@/components/EChart.vue';
 import AsyncState from '@/components/AsyncState.vue';
@@ -66,13 +68,18 @@ const rangeLabel = computed(
 );
 
 const totals = computed(() => {
-  const priced = blocks.value.filter((b) => b.cost_usd !== null);
+  // Two sums, never one: money out and plan value do not add up (D-007).
+  const sum = (key: 'actual_spend_usd' | 'subscription_value_usd') => {
+    const known = blocks.value.filter((b) => b[key] !== null);
+    return known.length
+      ? String(known.reduce((s, b) => s + Number(b[key]), 0))
+      : null;
+  };
   return {
     tokens: blocks.value.reduce((s, b) => s + b.total_tokens, 0),
     peak: Math.max(0, ...blocks.value.map((b) => b.peak_tokens_per_min)),
-    cost: priced.length
-      ? priced.reduce((s, b) => s + Number(b.cost_usd), 0)
-      : null,
+    spend: sum('actual_spend_usd'),
+    value: sum('subscription_value_usd'),
   };
 });
 
@@ -99,6 +106,13 @@ onMounted(load);
     :empty-text="`No blocks in the last ${rangeLabel}.`"
     @retry="retry"
   >
+    <p class="muted note">
+      Your usage of all providers together, counted in steps of five hours. Some
+      subscriptions limit usage per 5 hours; if a provider reports such a window
+      as its 5-hour block, the steps start at its resets, otherwise at your
+      first call in the range. The limits of every provider are on the
+      <RouterLink to="/limits">Limits</RouterLink> page.
+    </p>
     <section v-if="current" class="card hero" :class="currentStatus">
       <div class="muted label">
         {{
@@ -106,15 +120,11 @@ onMounted(load);
         }}
       </div>
       <div class="row">
-        <div class="metric">
+        <div v-if="current.end_utilization_pct != null" class="metric">
           <div class="big tabular">
-            {{
-              current.end_utilization_pct != null
-                ? formatPct(current.end_utilization_pct)
-                : '—'
-            }}
+            {{ formatPct(current.end_utilization_pct) }}
           </div>
-          <div class="muted">consumed</div>
+          <div class="muted">of the 5-hour limit</div>
         </div>
         <div class="metric">
           <div class="big tabular">
@@ -124,7 +134,7 @@ onMounted(load);
         </div>
         <div class="metric">
           <div class="big tabular">{{ timeUntil(current.end) }}</div>
-          <div class="muted">{{ isLive ? 'until reset' : 'ended' }}</div>
+          <div class="muted">{{ isLive ? 'block ends' : 'block ended' }}</div>
         </div>
         <div class="metric">
           <div class="big tabular">
@@ -159,7 +169,8 @@ onMounted(load);
             <th>Start</th>
             <th class="num">Tokens</th>
             <th class="num">Peak (tok/min)</th>
-            <th class="num">Cost</th>
+            <th class="num">API spend</th>
+            <th class="num">Subscription value</th>
           </tr>
         </thead>
         <tbody>
@@ -169,7 +180,12 @@ onMounted(load);
             <td class="num tabular">
               {{ formatTokens(block.peak_tokens_per_min) }}
             </td>
-            <td class="num tabular">{{ formatCost(block.cost_usd) }}</td>
+            <td class="num tabular">
+              {{ formatCost(block.actual_spend_usd) }}
+            </td>
+            <td class="num tabular">
+              {{ formatCost(block.subscription_value_usd) }}
+            </td>
           </tr>
         </tbody>
         <tfoot>
@@ -177,9 +193,8 @@ onMounted(load);
             <td>{{ blocks.length }} blocks</td>
             <td class="num tabular">{{ formatTokens(totals.tokens) }}</td>
             <td class="num tabular">{{ formatTokens(totals.peak) }}</td>
-            <td class="num tabular">
-              {{ totals.cost === null ? '—' : formatCost(String(totals.cost)) }}
-            </td>
+            <td class="num tabular">{{ formatCost(totals.spend) }}</td>
+            <td class="num tabular">{{ formatCost(totals.value) }}</td>
           </tr>
         </tfoot>
       </table>
@@ -199,6 +214,10 @@ h3 {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 1rem;
+}
+.note {
+  margin: 0 0 1rem;
+  font-size: 0.85rem;
 }
 .hero {
   border-left: 4px solid var(--baseline);

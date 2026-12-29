@@ -2,7 +2,8 @@
 
 An empty rules table means a fresh install alerts on nothing. Seeding encodes
 best-practice defaults (dual warn/critical limit thresholds, exhaustion
-prediction, collector liveness) and doubles as configuration examples.
+prediction, collector liveness) and doubles as configuration examples. The limit
+rules name no provider: they cover every window the server has readings of.
 """
 
 from __future__ import annotations
@@ -13,23 +14,16 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tokemetry_server.db import models
+from tokemetry_server.services.alerting.rules import ANY_WINDOW
 
 
 def _default_rules() -> list[models.AlertRule]:
     """Build (but do not persist) the default rule set."""
     return [
         models.AlertRule(
-            name="5-hour block",
+            name="Any limit",
             kind="limit_pct",
-            window_kind="five_hour",
-            warn_threshold=Decimal("80"),
-            crit_threshold=Decimal("95"),
-            channels=["ntfy"],
-        ),
-        models.AlertRule(
-            name="Weekly limit",
-            kind="limit_pct",
-            window_kind="seven_day",
+            window_kind=ANY_WINDOW,
             warn_threshold=Decimal("80"),
             crit_threshold=Decimal("95"),
             channels=["ntfy"],

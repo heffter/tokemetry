@@ -22,7 +22,7 @@ Reverting a bad migration or release (AC-018). There are two mechanisms:
 
 1. `docker compose stop server`.
 2. Downgrade to the target revision:
-   `docker compose run --rm server alembic downgrade <revision>`.
+   `docker compose run --rm --workdir /app/apps/server server alembic downgrade <revision>`.
 3. Deploy the matching prior image (so the app code matches the schema).
 4. Verify: `python -m tokemetry_server.ops.restore_verify <sync-url>` reports
    `at_head=true` for the *target* revision's head, and the dashboard renders.
@@ -30,10 +30,12 @@ Reverting a bad migration or release (AC-018). There are two mechanisms:
 ## Restore path (irreversible migration or data loss)
 
 1. `docker compose stop server`.
-2. Restore the pre-migration backup:
-   `deploy/restore.sh /backups/tokemetry-<pre-migration-stamp>.sql.gz`.
-3. Confirm: `deploy/verify-restore.sh` exits 0.
-4. Deploy the prior image and start the server.
+2. Restore the pre-migration dump, as described in
+   [backup and restore](../deployment/backup-restore.md#restore-a-dump). It
+   replaces the whole database, also the tables that the failed version added.
+3. Deploy the prior image and start the server.
+4. Confirm: `python -m tokemetry_server.ops.restore_verify <sync-url>`, run with the
+   prior image, reports `result: OK`.
 
 Data written *after* the backup but before the rollback is lost -- this is why
 the RPO is the backup interval. Communicate the window to affected users.

@@ -3,6 +3,8 @@
 // server's alert kinds (services/alerting/rules.py EVALUATORS +
 // GROUPED_EVALUATOR_KINDS) and config schema (api/schemas_alerts.py).
 import type { AlertFilters, AlertRuleConfig } from '@/api/client';
+import type { Limit } from '@/api/types';
+import type { ProviderV2 } from '@/api/types-v2';
 
 export interface KindThreshold {
   min?: number;
@@ -118,4 +120,44 @@ export function buildAlertConfig(
 ): AlertRuleConfig | undefined {
   const filters = buildFilters(inputs);
   return filters ? { filters } : undefined;
+}
+
+/** ``window_kind`` of a rule for every window (server: rules.py ANY_WINDOW). */
+export const ANY_WINDOW = '*';
+
+/** A limit window a rule can watch. */
+export interface WindowChoice {
+  provider: string;
+  kind: string;
+}
+
+/**
+ * The windows to choose from: first those the server has readings of, the
+ * fullest one on top, then the others that the provider registry declares, and
+ * last the choice that covers them all.
+ */
+export function windowChoices(
+  limits: Limit[],
+  providers: ProviderV2[]
+): WindowChoice[] {
+  const reported = [...limits]
+    .sort((a, b) => b.utilization_pct - a.utilization_pct)
+    .map((l) => ({ provider: l.provider, kind: l.window_kind }));
+  const declared = providers.flatMap((p) =>
+    p.windows.map((w) => ({ provider: p.id, kind: w.kind }))
+  );
+  const seen = new Set<string>();
+  const all = [...reported, ...declared, { provider: '', kind: ANY_WINDOW }];
+  return all.filter(({ provider, kind }) => {
+    const key = `${provider} ${kind}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** The providers a stored rule is limited to; empty means all. */
+export function ruleProviders(config: Record<string, unknown>): string[] {
+  const filters = config.filters as AlertFilters | null | undefined;
+  return filters?.provider ?? [];
 }

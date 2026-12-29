@@ -21,8 +21,10 @@ deletes history (FR-SOURCE-012).
 ### v1 derived source
 
 V1 collector payloads carry machine info but no source object. Each v1 batch is
-attributed to a derived source `(collector, claude-code-collector, machine)`
-with the version from the batch's `collector_version`. Historical rows from the
+attributed to a derived source `(collector, collector, machine)` with the version
+from the batch's `collector_version`. The name was `claude-code-collector` until
+migration `0031` renamed it, because the usage can be from any tool. Token
+allowlists and v2 reports with the former name keep working. Historical rows from the
 v1-to-v2 backfill are attributed by migration `0014`. The v1 `source` column
 value (`"collector"`) is unchanged, so the compatibility view stays
 byte-identical.

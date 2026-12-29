@@ -6,8 +6,8 @@
     Installs uv (if missing) and the collector, writes the config, asks the
     server whether it accepts this machine, and starts the collector now and at
     every logon. Needs no administrator rights. Run it from a clone of the
-    repository in a PowerShell session as the user who runs Claude Code (the
-    collector reads that user's %USERPROFILE%\.claude).
+    repository in a PowerShell session as the user who runs your AI tools
+    (the collector reads that user's files).
 
     Re-running upgrades the collector and changes only the settings you pass.
 

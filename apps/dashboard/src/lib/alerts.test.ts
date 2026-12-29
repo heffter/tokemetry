@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALERT_KINDS,
+  ANY_WINDOW,
   buildAlertConfig,
   buildFilters,
   FILTER_DIMENSIONS,
   parseFilterValues,
+  ruleProviders,
+  windowChoices,
 } from './alerts';
+import type { Limit } from '@/api/types';
+import type { ProviderV2 } from '@/api/types-v2';
 
 describe('ALERT_KINDS catalog', () => {
   it('covers every server rule kind', () => {
@@ -105,5 +110,43 @@ describe('buildAlertConfig', () => {
   it('returns undefined when unscoped (config omitted)', () => {
     expect(buildAlertConfig({})).toBeUndefined();
     expect(buildAlertConfig({ provider: '' })).toBeUndefined();
+  });
+});
+
+describe('windowChoices', () => {
+  const limit = (provider: string, kind: string, pct: number): Limit =>
+    ({ provider, window_kind: kind, utilization_pct: pct }) as Limit;
+  const providers = [
+    { id: 'anthropic', windows: [{ kind: 'five_hour' }] },
+    { id: 'openai', windows: [{ kind: 'primary' }, { kind: 'secondary' }] },
+  ] as ProviderV2[];
+
+  it('starts with a window that the server has readings of', () => {
+    const choices = windowChoices(
+      [limit('openai', 'primary', 20), limit('zai', 'prompt_5h', 60)],
+      providers
+    );
+    expect(choices).toEqual([
+      { provider: 'zai', kind: 'prompt_5h' },
+      { provider: 'openai', kind: 'primary' },
+      { provider: 'anthropic', kind: 'five_hour' },
+      { provider: 'openai', kind: 'secondary' },
+      { provider: '', kind: ANY_WINDOW },
+    ]);
+  });
+
+  it('keeps two providers with the same window name apart', () => {
+    const limits = [limit('a', 'daily', 2), limit('b', 'daily', 1)];
+    expect(windowChoices(limits, [])).toHaveLength(3);
+  });
+});
+
+describe('ruleProviders', () => {
+  it('reads the provider filter of a stored rule', () => {
+    expect(ruleProviders({ filters: { provider: ['openai'] } })).toEqual([
+      'openai',
+    ]);
+    expect(ruleProviders({})).toEqual([]);
+    expect(ruleProviders({ filters: null })).toEqual([]);
   });
 });

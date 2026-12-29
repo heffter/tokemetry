@@ -1,64 +1,71 @@
 # tokemetry documentation
 
-Self-hosted, multi-machine AI token usage tracking. Start with
-[deployment](#deployment) to stand up a server and collectors, then use the
-[operations](#operations) runbooks to run it and the [API](#api) reference to
-build on it.
+tokemetry shows what your AI usage costs and how close you are to your limits:
+every provider, every tool and every computer in one place, on your own server.
 
-## Deployment
+## Start here
 
-- [Server](deployment/server.md) — Docker Compose on a VPS behind WireGuard, or
-  the native systemd unit.
-- [Synology NAS](deployment/synology.md) — one container with SQLite, for the
-  computers on the LAN.
-- [Backup and restore](deployment/backup-restore.md) — nightly dumps, automated
-  restore verification, and the manual restore drill.
-- [Grafana](deployment/grafana.md) — point Grafana at the database.
-- [API clients](deployment/api-clients.md) — provision scoped bearer tokens for
-  other apps.
+1. **[Run the server](deployment/docker.md)** on any machine with Docker. The
+   page starts with one command to try it on your computer.
+2. **[Connect your AI tools](sources.md)**: which way fits which tool and
+   provider.
+3. **[Set up alerts](alerting.md)** by ntfy, Telegram or e-mail.
 
-## Collectors
+## Connect your tools
 
-Run one per machine that uses Claude Code.
+You can combine these. Usage of any provider is accepted.
 
-- [Overview](deployment/collector.md) — install, configure, and run as a service
-  (all platforms), including the one-command installer.
-- Per platform: [Windows](deployment/collector-windows.md),
-  [Linux](deployment/collector-linux.md), [macOS](deployment/collector-macos.md).
-- [Collector internals](collector/overview.md) — what it reads and uploads.
+- [All sources](sources.md): an overview, to choose from.
+- [Collector](deployment/collector.md): a small program on each computer that
+  reads local logs (today those of Claude Code) and the limits of Anthropic,
+  OpenAI Codex and Z.ai plans. Step by step for
+  [Windows](deployment/collector-windows.md),
+  [Linux](deployment/collector-linux.md) and
+  [macOS](deployment/collector-macos.md).
+  [How it works inside](collector/overview.md).
+- [Gateway](integrations/ai-provider-proxy.md): the contract between a gateway,
+  such as aiProviderProxy, and tokemetry.
+- [OpenTelemetry](integrations/opentelemetry.md): for programs that already send
+  GenAI traces.
+- [HTTP API](api/ingest-v2.md): send usage from your own code.
 
-## Operations
+## Operate
 
-- [Runbooks](operations/README.md) — operating a production deployment, with
-  go/no-go criteria and failure-mode signals.
-- [Migration](operations/migration.md), [Rollback](operations/rollback.md),
-  [Upgrade](operations/upgrade.md),
-  [Token rotation](operations/token-rotation.md).
-- [Alerting](alerting.md) — ntfy, Telegram, and SMTP channels and rules.
+- Other ways to run the server: [Postgres, or without
+  Docker](deployment/server.md), and optionally by clicking on a
+  [Synology NAS](deployment/synology.md).
+- [Backup and restore](deployment/backup-restore.md)
+- [Upgrade](operations/upgrade.md), [migration](operations/migration.md) and
+  [rollback](operations/rollback.md)
+- [Replace a token](operations/token-rotation.md)
+- [How long data is kept](architecture/retention.md)
+- [Runbooks and signals to watch](operations/README.md)
 
-## API
+## Build on it
 
-- Ingest: [v1](api/ingest.md), [v2 (provider-neutral)](api/ingest-v2.md).
-- Query: [v1](api/query.md), [v2](api/query-v2.md).
-- [Sources](api/sources.md), [registries](api/registries.md),
-  [gateway limits](api/gateway-limits.md).
+Everything the dashboard shows is also available through the API.
 
-## Integrations
+- [Access for other programs](deployment/api-clients.md): tokens and first calls.
+- Read: [v2](api/query-v2.md), [v1](api/query.md).
+- Write: [v2, any provider](api/ingest-v2.md), [v1](api/ingest.md),
+  [limits from a gateway](api/gateway-limits.md).
+- Manage: [sources and tokens](api/sources.md),
+  [providers and models](api/registries.md).
+- [Grafana](deployment/grafana.md), for a server with Postgres.
 
-- [AI provider proxy](integrations/ai-provider-proxy.md).
-- [OpenTelemetry](integrations/opentelemetry.md).
+## How it works inside
 
-## Architecture
-
-- [Provider-neutral baseline](architecture/provider-neutral-baseline.md),
-  [core package](architecture/core-package.md),
+- What is stored: [stored fields](architecture/stored-fields.md),
   [database](architecture/database.md).
-- Event and pricing model: [usage event v2](architecture/usage-event-v2.md),
-  [event model v2](architecture/event-model-v2.md),
-  [pricing v2](architecture/pricing-v2.md), [limits v2](architecture/limits-v2.md).
-- [Data retention](architecture/retention.md),
-  [stored fields](architecture/stored-fields.md),
-  [session analytics](architecture/session-analytics.md),
-  [source health](architecture/source-health.md),
-  [performance](architecture/performance.md),
+- Usage events: [format](architecture/usage-event-v2.md),
+  [storage](architecture/event-model-v2.md).
+- [Prices and costs](architecture/pricing-v2.md),
+  [limits](architecture/limits-v2.md),
+  [providers and models](architecture/registries.md).
+- [Session analytics](architecture/session-analytics.md),
+  [health of sources](architecture/source-health.md),
   [OpenTelemetry mapping](architecture/otel-mapping.md).
+- [Core package](architecture/core-package.md),
+  [performance](architecture/performance.md),
+  [v1 pricing](architecture/pricing.md),
+  [the state before v2](architecture/provider-neutral-baseline.md).

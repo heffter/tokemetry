@@ -14,23 +14,38 @@ from decimal import Decimal
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tokemetry_core.normalization import SEED_PROVIDER_DESCRIPTORS
 
 from tokemetry_server.db import models
+from tokemetry_server.services.billing_mode import SUBSCRIPTION
+from tokemetry_server.services.limit_forecast import LimitForecast, forecast_streams
 
-#: Length of an Anthropic subscription usage block.
+#: Length of a usage block.
 BLOCK_LENGTH = timedelta(hours=5)
 
 #: Window kind whose resets anchor the 5-hour block grid.
 _FIVE_HOUR = "five_hour"
 
-#: Reset period per window kind, used to advance a stale reset to the live
-#: window. Weekly windows repeat every 7 days; the 5-hour block every 5 hours.
-_WINDOW_PERIOD = {
-    _FIVE_HOUR: timedelta(hours=5),
-    "seven_day": timedelta(days=7),
-    "seven_day_opus": timedelta(days=7),
-    "seven_day_sonnet": timedelta(days=7),
+#: Length of every window a known provider declares, by window kind.
+_DECLARED_PERIOD = {
+    window.kind: timedelta(seconds=window.period_seconds)
+    for descriptor in SEED_PROVIDER_DESCRIPTORS
+    for window in descriptor.windows
+    if window.period_seconds is not None
 }
+
+#: Shorter windows (requests or tokens per minute) refill all the time: their
+#: last reading is kept, and running out of one is not worth a forecast.
+_SHORTEST_PLAN_WINDOW = timedelta(hours=1)
+
+#: Reset period per window kind, used to advance a stale reset to the live
+#: window, for example every 7 days for a weekly window.
+_WINDOW_PERIOD = {
+    kind: period for kind, period in _DECLARED_PERIOD.items() if period >= _SHORTEST_PLAN_WINDOW
+}
+
+#: Window kinds that are too short to warn about or to forecast.
+SHORT_WINDOWS = frozenset(_DECLARED_PERIOD.keys() - _WINDOW_PERIOD.keys())
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -110,14 +125,20 @@ async def limits_history(
     window_kind: str,
     start: datetime,
     end: datetime,
+    provider: str | None = None,
 ) -> list[models.LimitSnapshot]:
-    """Return snapshots for one window kind in a time range, oldest first."""
+    """Return snapshots for one window kind in a time range, oldest first.
+
+    Two providers can use the same window name; ``provider`` keeps them apart.
+    """
     limit = models.LimitSnapshot
     statement = (
         select(limit)
         .where(limit.window_kind == window_kind, limit.ts >= start, limit.ts <= end)
         .order_by(limit.ts)
     )
+    if provider is not None:
+        statement = statement.where(limit.provider == provider)
     result = await session.execute(statement)
     return list(result.scalars())
 
@@ -142,51 +163,35 @@ async def token_burn_rate(
     return summed / window_minutes
 
 
-@dataclass(frozen=True)
-class Prediction:
-    """Extrapolated exhaustion time for a limit window."""
+async def forecast_exhaustions(
+    session: AsyncSession, now: datetime, lookback_minutes: int = 90
+) -> list[LimitForecast]:
+    """Windows of any provider that will run out before they reset, soonest first.
 
-    window_kind: str
-    utilization_pct: float
-    slope_pct_per_min: float
-    predicted_exhaustion_at: datetime | None
-    resets_at: datetime | None
-
-
-async def predict_exhaustion(
-    session: AsyncSession,
-    window_kind: str = _FIVE_HOUR,
-    now: datetime | None = None,
-    lookback_minutes: int = 90,
-) -> Prediction | None:
-    """Predict when a window reaches 100% from its recent utilization slope.
-
-    Returns None when there are too few snapshots to estimate a slope.
+    Extrapolates the recent readings of every limit stream. A stream needs
+    enough readings (medium confidence), so that one rounding step of a weekly
+    limit does not look like an emergency.
     """
-    reference = now if now is not None else _now()
-    since = reference - timedelta(minutes=lookback_minutes)
-    snapshots = await limits_history(session, window_kind, since, reference)
-    if len(snapshots) < 2:
-        return None
-
-    first, last = snapshots[0], snapshots[-1]
-    minutes = (_as_utc(last.ts) - _as_utc(first.ts)).total_seconds() / 60.0
-    if minutes <= 0:
-        return None
-    slope = (float(last.utilization_pct) - float(first.utilization_pct)) / minutes
-
-    predicted: datetime | None = None
-    if slope > 0 and last.utilization_pct < 100:
-        minutes_left = (100.0 - float(last.utilization_pct)) / slope
-        predicted = _as_utc(last.ts) + timedelta(minutes=minutes_left)
-
-    return Prediction(
-        window_kind=window_kind,
-        utilization_pct=float(last.utilization_pct),
-        slope_pct_per_min=slope,
-        predicted_exhaustion_at=predicted,
-        resets_at=_as_utc(last.resets_at) if last.resets_at else None,
+    limit = models.LimitSnapshot
+    statement = (
+        select(limit)
+        .where(
+            limit.ts >= now - timedelta(minutes=lookback_minutes),
+            limit.ts <= now,
+            limit.window_kind.not_in(SHORT_WINDOWS),
+        )
+        .order_by(limit.ts)
     )
+    snapshots = list((await session.execute(statement)).scalars())
+    due = [
+        (forecast.predicted_exhaustion_at, forecast)
+        for forecast in forecast_streams(snapshots)
+        if forecast.predicted_exhaustion_at is not None
+        and forecast.predicted_exhaustion_at > now
+        and not forecast.will_reset_first
+        and forecast.confidence in ("medium", "high")
+    ]
+    return [forecast for _, forecast in sorted(due, key=lambda item: item[0])]
 
 
 @dataclass(frozen=True)
@@ -199,6 +204,10 @@ class Block:
     cost_usd: Decimal | None
     peak_tokens_per_min: int
     end_utilization_pct: float | None
+    #: API spend and subscription value from the computed costs, never added
+    #: (D-007). ``cost_usd`` is the v1 figure, empty for v2 events.
+    actual_spend_usd: Decimal | None = None
+    subscription_value_usd: Decimal | None = None
 
 
 async def _block_anchor(session: AsyncSession, fallback: datetime) -> datetime:
@@ -218,12 +227,14 @@ async def _block_anchor(session: AsyncSession, fallback: datetime) -> datetime:
 async def blocks(session: AsyncSession, start: datetime, end: datetime) -> list[Block]:
     """Reconstruct 5-hour usage blocks over a time range.
 
-    Blocks are aligned to the most recent official five_hour reset time when
-    one exists (so boundaries match Anthropic's), otherwise to the first
-    event in range. Each block reports token/cost totals, the peak
-    per-minute token burn, and the utilization at the block's end.
+    A block is five hours of usage of all providers together. Blocks are aligned
+    to the most recent official ``five_hour`` reset time when a provider reports
+    one, otherwise to the first event in range. Each block reports token/cost
+    totals, the peak per-minute token burn, and, for the last one, the
+    utilization of that ``five_hour`` limit while its reading is still current.
     """
     event = models.UsageEvent
+    computed = models.ComputedCost
     total = (
         event.input_tokens
         + event.output_tokens
@@ -233,7 +244,19 @@ async def blocks(session: AsyncSession, start: datetime, end: datetime) -> list[
     )
     rows = (
         await session.execute(
-            select(event.ts, total, event.cost_usd)
+            select(
+                event.ts, total, event.cost_usd, computed.billing_mode,
+                computed.amount, computed.subscription_equivalent_amount,
+            )
+            .join(
+                computed,
+                and_(
+                    computed.provider == event.provider,
+                    computed.event_id == event.event_id,
+                    computed.active.is_(True),
+                ),
+                isouter=True,
+            )
             .where(event.ts >= start, event.ts <= end)
             .order_by(event.ts)
         )
@@ -243,12 +266,19 @@ async def blocks(session: AsyncSession, start: datetime, end: datetime) -> list[
 
     anchor = await _block_anchor(session, _as_utc(rows[0][0]))
     buckets: dict[int, list[tuple[datetime, int, Decimal | None]]] = {}
-    for ts, tokens, cost in rows:
+    spend: dict[int, Decimal] = {}
+    value: dict[int, Decimal] = {}
+    for ts, tokens, cost, billing_mode, amount, equivalent in rows:
         aware = _as_utc(ts)
         index = int((aware - anchor) // BLOCK_LENGTH)
         buckets.setdefault(index, []).append((aware, int(tokens or 0), cost))
+        if billing_mode == SUBSCRIPTION:
+            if equivalent is not None:
+                value[index] = value.get(index, Decimal("0")) + equivalent
+        elif amount is not None:
+            spend[index] = spend.get(index, Decimal("0")) + amount
 
-    five_hour = await current_limits(session)
+    five_hour = await current_limits(session, end)
     end_utilization = next(
         (float(s.utilization_pct) for s in five_hour if s.window_kind == _FIVE_HOUR),
         None,
@@ -270,6 +300,8 @@ async def blocks(session: AsyncSession, start: datetime, end: datetime) -> list[
                 cost_usd=cost_sum,
                 peak_tokens_per_min=_peak_per_minute(entries),
                 end_utilization_pct=(end_utilization if index == max(buckets) else None),
+                actual_spend_usd=spend.get(index),
+                subscription_value_usd=value.get(index),
             )
         )
     return result

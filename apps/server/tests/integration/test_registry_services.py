@@ -13,7 +13,9 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from tokemetry_core.normalization import SEED_PROVIDER_DESCRIPTORS
 from tokemetry_server.db import models
+from tokemetry_server.services.data_quality import DataQualityService
 from tokemetry_server.services.registries import (
     ModelRegistryService,
     ProviderRegistryService,
@@ -22,6 +24,8 @@ from tokemetry_server.services.registries import (
 )
 
 _TS = datetime(2026, 7, 18, 12, 0, 0, tzinfo=UTC)
+
+_SEED_IDS = {descriptor.id for descriptor in SEED_PROVIDER_DESCRIPTORS}
 
 _MACHINE = {"name": "box-1", "platform": "windows", "collector_version": "0.1.0"}
 
@@ -56,12 +60,12 @@ async def _provider_count(session: AsyncSession) -> int:
 
 
 class TestProviderSeeding:
-    async def test_seeds_the_three_providers(self, async_session: AsyncSession) -> None:
+    async def test_seeds_the_built_in_providers(self, async_session: AsyncSession) -> None:
         inserted = await seed_default_providers(async_session)
         await async_session.commit()
-        assert inserted == 3
+        assert inserted == len(_SEED_IDS)
         ids = {row.id for row in (await async_session.execute(select(models.Provider))).scalars()}
-        assert ids == {"anthropic", "openai", "zai"}
+        assert ids == _SEED_IDS
         anthropic = await async_session.get(models.Provider, "anthropic")
         assert anthropic is not None
         assert anthropic.registered is True
@@ -92,7 +96,7 @@ class TestProviderSeeding:
         refreshed = await async_session.get(models.Provider, "anthropic")
         assert refreshed is not None
         # anthropic existed (not re-inserted), but its windows are now populated.
-        assert inserted == 2  # openai + zai inserted; anthropic backfilled
+        assert inserted == len(_SEED_IDS) - 1
         assert {w["kind"] for w in refreshed.windows} >= {"five_hour", "seven_day"}
 
     async def test_seeding_is_idempotent(self, async_session: AsyncSession) -> None:
@@ -101,7 +105,33 @@ class TestProviderSeeding:
         second = await seed_default_providers(async_session)
         await async_session.commit()
         assert second == 0
-        assert await _provider_count(async_session) == 3
+        assert await _provider_count(async_session) == len(_SEED_IDS)
+
+    async def test_seeding_names_a_provider_seen_before_it_was_built_in(
+        self, async_session: AsyncSession
+    ) -> None:
+        # A server that already received DeepSeek and xAI usage stored both as
+        # unknown, under their raw ids; somebody renamed one of them.
+        for provider_id, name in (("deepseek", "deepseek"), ("xai", "Our Grok")):
+            async_session.add(
+                models.Provider(
+                    id=provider_id, display_name=name, aliases=[], pricing_strategy="",
+                    limit_semantics="none", supported_dimensions=[], windows=[],
+                    registered=False, created_at=_TS, updated_at=_TS,
+                )
+            )
+        await DataQualityService(async_session).record("unknown_provider", "deepseek", _TS)
+        await async_session.commit()
+
+        inserted = await seed_default_providers(async_session)
+        await async_session.commit()
+        assert inserted == len(_SEED_IDS) - 2
+        deepseek = await async_session.get(models.Provider, "deepseek")
+        xai = await async_session.get(models.Provider, "xai")
+        assert deepseek is not None and xai is not None
+        assert (deepseek.display_name, deepseek.registered) == ("DeepSeek", True)
+        assert (xai.display_name, xai.registered) == ("Our Grok", True)
+        assert await DataQualityService(async_session).open_events("unknown_provider") == []
 
     async def test_seeding_preserves_edits(self, async_session: AsyncSession) -> None:
         await seed_default_providers(async_session)
@@ -147,6 +177,23 @@ class TestProviderNormalization:
         assert await service.normalize("acmeai") == "acme"
         assert await service.normalize("ACME-CLI") == "acme"
 
+    async def test_a_stored_id_is_not_renamed_by_a_later_alias(
+        self, async_session: AsyncSession
+    ) -> None:
+        # "gemini" became an alias of google. A server that stored events under
+        # "gemini" must keep doing so, or the same event would count twice.
+        assert await ProviderRegistryService(async_session).normalize("gemini") == "google"
+        async_session.add(
+            models.Provider(
+                id="gemini", display_name="gemini", aliases=[], pricing_strategy="",
+                limit_semantics="none", supported_dimensions=[], registered=False,
+                created_at=_TS, updated_at=_TS,
+            )
+        )
+        await seed_default_providers(async_session)
+        await async_session.commit()
+        assert await ProviderRegistryService(async_session).normalize("gemini") == "gemini"
+
     async def test_unknown_passes_through(self, async_session: AsyncSession) -> None:
         service = ProviderRegistryService(async_session)
         assert await service.normalize("Some-New-Vendor") == "some-new-vendor"
@@ -177,21 +224,21 @@ class TestUnknownProviderPolicy:
         self, async_session: AsyncSession
     ) -> None:
         service = ProviderRegistryService(async_session)
-        resolution = await service.resolve("mistral", "accept")
+        resolution = await service.resolve("acme", "accept")
         await async_session.commit()
         assert resolution.accepted is True
         assert resolution.registered is False
-        row = await async_session.get(models.Provider, "mistral")
+        row = await async_session.get(models.Provider, "acme")
         assert row is not None and row.registered is False
 
     async def test_unknown_reject_inserts_nothing(
         self, async_session: AsyncSession
     ) -> None:
         service = ProviderRegistryService(async_session)
-        resolution = await service.resolve("mistral", "reject")
+        resolution = await service.resolve("acme", "reject")
         await async_session.commit()
         assert resolution.accepted is False
-        assert await async_session.get(models.Provider, "mistral") is None
+        assert await async_session.get(models.Provider, "acme") is None
 
 
 class TestModelObservation:

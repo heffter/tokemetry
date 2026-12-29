@@ -21,11 +21,14 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from tokemetry_core.pricing.sources.rate_card import RateCardRow
 from tokemetry_core.pricing.strategies.defaults import default_v2_pricing_registry
+
+#: Decimal places of ``rate_cards.unit_price``.
+_STORED_PRECISION = Decimal("1E-10")
 
 #: Fallback multipliers on base input price (Anthropic-documented ratios).
 _SHORT_WRITE_MULTIPLIER = Decimal("1.25")
@@ -46,6 +49,13 @@ _UNIT_SOURCE: dict[str, tuple[str, Decimal | None]] = {
 }
 
 
+#: The fields of an entry that the import reads; everything else is ignored.
+SOURCE_FIELDS: tuple[str, ...] = (
+    "litellm_provider",
+    *(source_key for source_key, _ in _UNIT_SOURCE.values()),
+)
+
+
 @dataclass(frozen=True)
 class _Import:
     """How one LiteLLM provider's entries become Tokemetry rows."""
@@ -59,6 +69,9 @@ class _Import:
     vendor_ids: bool = False
     #: Derive a missing cache price from the input price.
     cache_fallback: bool = True
+    #: The platform's own ids start with a vendor or region and a dot
+    #: (``us.anthropic.claude-...``); they are the ids clients report.
+    dotted_ids: bool = False
 
 
 #: LiteLLM provider -> import rule. Provider ids are the ones gateways
@@ -73,6 +86,17 @@ _PROVIDER_IMPORTS: dict[str, _Import] = {
     "deepseek": _Import("deepseek", "deepseek/", cache_fallback=False),
     "perplexity": _Import("perplexity", "perplexity/", vendor_ids=True, cache_fallback=False),
     "xai": _Import("xai", "xai/", cache_fallback=False),
+    "mistral": _Import("mistral", "mistral/", cache_fallback=False),
+    "groq": _Import("groq", "groq/", vendor_ids=True, cache_fallback=False),
+    "moonshot": _Import("moonshot", "moonshot/", cache_fallback=False),
+    "cohere_chat": _Import("cohere", cache_fallback=False),
+    "azure": _Import("azure", "azure/", cache_fallback=False),
+    "bedrock": _Import("bedrock", cache_fallback=False, dotted_ids=True),
+    "bedrock_converse": _Import("bedrock", cache_fallback=False, dotted_ids=True),
+    "vertex_ai": _Import("vertex", "vertex_ai/", cache_fallback=False),
+    "vertex_ai-language-models": _Import("vertex", "vertex_ai/", cache_fallback=False),
+    "vertex_ai-anthropic_models": _Import("vertex", "vertex_ai/", cache_fallback=False),
+    "vertex_ai-mistral_models": _Import("vertex", "vertex_ai/", cache_fallback=False),
 }
 
 #: LiteLLM providers this transform imports. Curated official rows (Z.ai, Amazon
@@ -92,16 +116,26 @@ def _canonical_id(model_id: str, rule: _Import) -> str | None:
         model_id = model_id[len(rule.prefix) :]
         if rule.vendor_ids:
             return model_id
-    if "/" in model_id or _PLATFORM_ALIAS.match(model_id):
+    if "/" in model_id:
+        return None
+    if _PLATFORM_ALIAS.match(model_id) and not rule.dotted_ids:
         return None
     return model_id
 
 
 def _per_token(value: Any) -> Decimal | None:
-    """Read a per-token USD price from a source value, or None if absent."""
-    if value is None:
+    """Read a per-token USD price, or None if there is none that can be read.
+
+    Rounded to the precision that rate cards are stored with; otherwise a listed
+    price with more digits would look changed at every import.
+    """
+    if value is None or isinstance(value, bool) or not isinstance(value, int | float | str):
         return None
-    return Decimal(str(value))
+    try:
+        price = Decimal(str(value))
+        return price.quantize(_STORED_PRECISION) if price.is_finite() else price
+    except InvalidOperation:
+        return None
 
 
 def rate_cards_from_litellm(
@@ -127,10 +161,13 @@ def rate_cards_from_litellm(
     registry = default_v2_pricing_registry()
     wanted = set(providers)
     rows: list[RateCardRow] = []
+    taken: set[tuple[str, str, str]] = set()
     for model_id, entry in data.items():
         if not isinstance(entry, dict):
             continue
         source_provider = entry.get("litellm_provider")
+        if not isinstance(source_provider, str):
+            continue
         if source_provider not in wanted or source_provider not in _PROVIDER_IMPORTS:
             continue
         rule = _PROVIDER_IMPORTS[source_provider]
@@ -145,15 +182,20 @@ def rate_cards_from_litellm(
         output_price = _per_token(entry.get("output_cost_per_token"))
         if input_price is None or output_price is None:
             continue
+        if input_price == output_price == 0 and not native_model.endswith(":free"):
+            continue  # the list has no price for it; it is not free
         emitted = registry.pricing_v2(provider).emitted_token_units()
         for unit_type, (source_key, multiplier) in _UNIT_SOURCE.items():
             if unit_type not in emitted:
                 continue
+            if (provider, native_model, unit_type) in taken:
+                continue  # several entries of the list can mean the same model
             price = _per_token(entry.get(source_key))
             if price is None:
                 if multiplier is None or not rule.cache_fallback:
                     continue  # base units are validated above; no price is guessed
-                price = input_price * multiplier
+                price = (input_price * multiplier).quantize(_STORED_PRECISION)
+            taken.add((provider, native_model, unit_type))
             rows.append(
                 RateCardRow(
                     provider=provider,

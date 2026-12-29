@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import gzip
+import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from conftest import BOOTSTRAP_TOKEN
 from fastapi.testclient import TestClient
 from tokemetry_server.app import create_app
@@ -37,7 +40,7 @@ def _otlp(
     attributes: list[dict[str, Any]],
     *,
     span_id: str = _SPAN,
-    status: str | None = None,
+    status: str | int | None = None,
 ) -> dict[str, Any]:
     span: dict[str, Any] = {
         "traceId": _TRACE,
@@ -95,8 +98,6 @@ def test_content_attributes_are_stripped(tmp_path: Path) -> None:
     with _build(tmp_path, otel_receiver_enabled=True) as client:
         client.post(_TRACES, json=_genai_span(), headers=_AUTH)
         # The prompt is never stored: it appears nowhere in the attempt record.
-        import json
-
         attempts = client.get(
             "/api/v2/attempts", params=_RANGE, headers=_AUTH
         ).json()
@@ -132,7 +133,7 @@ def test_malformed_payload_rejected(tmp_path: Path) -> None:
 
 
 def test_content_bearing_span_attribute_is_rejected(tmp_path: Path) -> None:
-    """A non-gen_ai attribute whose key looks like content is refused (422).
+    """A span with a non-gen_ai attribute whose key looks like content is refused.
 
     The converter strips only the semconv content attributes; any other
     content-looking key ends up in extra.otel and is caught by the privacy
@@ -149,5 +150,112 @@ def test_content_bearing_span_attribute_is_rejected(tmp_path: Path) -> None:
             ]
         )
         response = client.post(_TRACES, json=payload, headers=_AUTH)
-        assert response.status_code == 422
+        assert response.status_code == 200
+        assert response.json()["accepted"] == 0
+        assert response.json()["partialSuccess"]["rejectedSpans"] == "1"
         assert "hello there" not in response.text
+
+
+_GOOD = _genai_span()["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {**_GOOD, "spanId": ""},
+        {**_GOOD, "spanId": 7},
+        {**_GOOD, "startTimeUnixNano": "soon"},
+        {**_GOOD, "startTimeUnixNano": "9" * 40},
+        {**_GOOD, "startTimeUnixNano": None},
+        {**_GOOD, "endTimeUnixNano": [1]},
+        {
+            **_GOOD, "spanId": "00000000000000b1",
+            "attributes": [*_GOOD["attributes"], _attr("gen_ai.usage.output_tokens", intValue=-5)],
+        },
+        {
+            **_GOOD, "spanId": "00000000000000b2",
+            "attributes": [
+                *_GOOD["attributes"], _attr("gen_ai.usage.output_tokens", intValue=str(10**30)),
+            ],
+        },
+        "not a span",
+        None,
+    ],
+)
+def test_a_broken_span_does_not_cost_the_others(tmp_path: Path, broken: Any) -> None:
+    """An exporter does not send an export again that was refused as a whole."""
+    with _build(tmp_path, otel_receiver_enabled=True) as client:
+        payload = {"resourceSpans": [{"scopeSpans": [{"spans": [broken, _GOOD]}]}]}
+        response = client.post(_TRACES, json=payload, headers=_AUTH)
+        assert response.status_code == 200, response.text
+        assert response.json()["accepted"] == 1
+        assert response.json()["partialSuccess"]["rejectedSpans"] == "1"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"resourceSpans": ["x", None, {"scopeSpans": "x"}, {"scopeSpans": [3, {"spans": 4}]}]},
+        {"resourceSpans": [{"scopeSpans": [{"scope": "x", "spans": []}]}]},
+        {"resourceSpans": [{"scopeSpans": [{"spans": [{**_GOOD, "attributes": "x"}]}]}]},
+        {"resourceSpans": [{"scopeSpans": [{"spans": [{**_GOOD, "attributes": [1, None]}]}]}]},
+    ],
+)
+def test_other_wrong_shapes_are_no_server_error(tmp_path: Path, payload: Any) -> None:
+    with _build(tmp_path, otel_receiver_enabled=True) as client:
+        response = client.post(_TRACES, json=payload, headers=_AUTH)
+        assert response.status_code == 200
+        assert response.json()["accepted"] == 0
+
+
+def test_an_odd_status_is_ignored(tmp_path: Path) -> None:
+    with _build(tmp_path, otel_receiver_enabled=True) as client:
+        payload = {"resourceSpans": [{"scopeSpans": [{"spans": [{**_GOOD, "status": "ERR"}]}]}]}
+        assert client.post(_TRACES, json=payload, headers=_AUTH).json()["accepted"] == 1
+
+
+def test_span_of_the_current_conventions(tmp_path: Path) -> None:
+    """The provider under its new name, and the number OTLP/JSON sends for ERROR."""
+    with _build(tmp_path, otel_receiver_enabled=True) as client:
+        payload = _otlp(
+            [
+                _attr("gen_ai.operation.name", stringValue="chat"),
+                _attr("gen_ai.provider.name", stringValue="gcp.gemini"),
+                _attr("gen_ai.request.model", stringValue="gemini-2.5-flash"),
+                _attr("gen_ai.response.id", stringValue="resp-1"),
+            ],
+            status=2,
+        )
+        response = client.post(_TRACES, json=payload, headers=_AUTH)
+        assert response.status_code == 200, response.text
+        assert response.json()["accepted"] == 1
+        (attempt,) = client.get(
+            "/api/v2/attempts", params=_RANGE, headers=_AUTH
+        ).json()["attempts"]
+        assert attempt["provider"] == "google"
+        assert attempt["success"] is False
+
+
+def _post_gzip(client: TestClient, body: bytes) -> Any:
+    return client.post(
+        _TRACES,
+        content=body,
+        headers={
+            **_AUTH, "Content-Type": "application/json", "Content-Encoding": "gzip"
+        },
+    )
+
+
+def test_gzip_body_is_accepted(tmp_path: Path) -> None:
+    with _build(tmp_path, otel_receiver_enabled=True) as client:
+        response = _post_gzip(client, gzip.compress(json.dumps(_genai_span()).encode()))
+        assert response.status_code == 200, response.text
+        assert response.json()["accepted"] == 1
+        assert _post_gzip(client, b"not gzip").status_code == 400
+
+
+def test_gzip_body_is_unpacked_only_up_to_the_limit(tmp_path: Path) -> None:
+    with _build(tmp_path, otel_receiver_enabled=True, ingest_max_bytes=10_000) as client:
+        bomb = gzip.compress(b" " * 5_000_000 + b"{}")
+        assert len(bomb) < 10_000
+        assert _post_gzip(client, bomb).status_code == 413

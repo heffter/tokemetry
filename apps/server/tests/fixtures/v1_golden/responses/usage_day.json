@@ -8,6 +8,7 @@
       "input_tokens": 0,
       "key": "2026-06-20",
       "output_tokens": 0,
+      "reasoning_tokens": 0,
       "subscription_value_usd": null,
       "total_tokens": 123456
     },
@@ -19,6 +20,7 @@
       "input_tokens": 0,
       "key": "2026-06-21",
       "output_tokens": 0,
+      "reasoning_tokens": 0,
       "subscription_value_usd": null,
       "total_tokens": 65000
     },
@@ -30,6 +32,7 @@
       "input_tokens": 2100,
       "key": "2026-07-09",
       "output_tokens": 798,
+      "reasoning_tokens": 0,
       "subscription_value_usd": null,
       "total_tokens": 5698
     },
@@ -41,6 +44,7 @@
       "input_tokens": 2500,
       "key": "2026-07-10",
       "output_tokens": 260,
+      "reasoning_tokens": 0,
       "subscription_value_usd": null,
       "total_tokens": 6760
     }

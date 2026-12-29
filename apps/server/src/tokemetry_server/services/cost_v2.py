@@ -27,10 +27,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tokemetry_core.pricing.strategies.defaults import default_v2_pricing_registry
 from tokemetry_core.registry import ProviderRegistry
-from tokemetry_core.usage_v2 import UsageEventV2
+from tokemetry_core.usage_v2 import SourceType, UsageEventV2
 
 from tokemetry_server.db import models
-from tokemetry_server.services.billing_mode import SUBSCRIPTION, resolve_billing_mode
+from tokemetry_server.services.billing_mode import SUBSCRIPTION, has_plan, resolve_billing_mode
 from tokemetry_server.services.computed_costs import record_cost
 from tokemetry_server.services.pricing_v2 import current_pricing_version, resolve_rate
 
@@ -93,6 +93,7 @@ class CostEngineV2:
         self._session = session
         self._registry = registry if registry is not None else default_v2_pricing_registry()
         self._billing_mode_overrides: Mapping[str, str] = billing_mode_overrides or {}
+        self._plans: dict[tuple[str, str], bool] = {}
 
     async def compute_and_record(
         self, event: UsageEventV2, pricing_version: str | None = None
@@ -174,6 +175,7 @@ class CostEngineV2:
             await self._source_billing_mode(inputs.source_id),
             inputs.machine,
             self._billing_mode_overrides,
+            on_plan=await self._is_on_plan(inputs),
         )
         # Subscription usage carries no real spend: the computed amount is the
         # subscription-equivalent value and ``amount`` stays null (FR-COST-011).
@@ -191,6 +193,20 @@ class CostEngineV2:
             missing_units={"units": result.missing_units} if result.missing_units else None,
             observed_cost=observed_cost,
         )
+
+    async def _is_on_plan(self, inputs: PriceInputs) -> bool:
+        """Whether a collector reported the event from a computer with a plan."""
+        if inputs.source_id is None or inputs.machine is None:
+            return False
+        kind = await self._session.scalar(
+            select(models.Source.type).where(models.Source.id == inputs.source_id)
+        )
+        if kind != str(SourceType.COLLECTOR):
+            return False
+        key = (inputs.provider, inputs.machine)
+        if key not in self._plans:
+            self._plans[key] = await has_plan(self._session, *key)
+        return self._plans[key]
 
     async def _source_billing_mode(self, source_id: int | None) -> str | None:
         """Return the ``billing_mode`` of the event's source, or None if absent."""

@@ -7,8 +7,8 @@ directly alongside the built-in dashboard.
 ## Add the datasource
 
 1. In Grafana, add a **PostgreSQL** datasource pointing at the same database
-   the server uses (host `db` on the compose network, or the VPS address and
-   the mapped Postgres port if you expose it on WireGuard).
+   the server uses (host `db` on the compose network, or the address of the machine and
+   the Postgres port if you publish it).
 2. Use a read-only Postgres role for Grafana:
 
    ```sql

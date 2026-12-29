@@ -6,23 +6,28 @@ import DashboardMock from "../components/DashboardMock.astro";
 import ArchitectureDiagram from "../components/ArchitectureDiagram.astro";
 
 const features = [
-  ["Multi-machine aggregation", "One private server receives normalized usage from every development machine."],
-  ["Limit-window visibility", "Track 5-hour blocks, weekly caps, reset countdowns, and exhaustion risk."],
-  ["Burn-rate prediction", "Turn raw counters into practical pacing signals before a cap surprise."],
-  ["Provenance-tagged numbers", "Every stored number can identify whether it came from logs, cache, OAuth, or pricing tables."],
-  ["Privacy-first collection", "Conversation content stays local; tokemetry moves usage metadata and counters."],
-  ["API-first architecture", "The dashboard uses the same REST and WebSocket surfaces available to integrations."],
-  ["Multi-provider design", "Claude Code first, with provider abstractions ready for future adapters."],
-  ["Self-hosted alerts", "Route limit and burn-rate notifications through ntfy, Telegram, SMTP, or your own tooling."],
+  ["Every provider", "Usage is stored by provider and model. Prices of 16 providers, from OpenAI, Google and Anthropic to Mistral, DeepSeek and Bedrock, are included and updated every day, and you can add your own."],
+  ["Every computer", "One server collects usage from all your machines and shows each one."],
+  ["Limits and pacing", "See how much of a subscription window or weekly cap is used, when it resets, and how fast you are going."],
+  ["Honest costs", "API spend and subscription value are kept apart. A provider without a price shows as unpriced, never as $0."],
+  ["Private by design", "Only counts and metadata are stored. No prompts, no answers."],
+  ["Open interfaces", "REST API, WebSocket, CSV export and Grafana views. The dashboard uses the same API."],
+  ["Alerts", "Get a message through ntfy, Telegram or e-mail when a limit gets close, a price is missing or a computer stops reporting."],
+  ["Small to run", "One container and one SQLite file by default. About 100 MB of memory. Postgres is optional."],
 ];
 
 const problems = [
-  ["Local history is fragile", "Claude Code usage evidence is machine-local and can disappear before it becomes useful history."],
-  ["Multiple machines hide totals", "A desktop, laptop, and remote box can each look fine while the subscription window is burning fast."],
-  ["Costs are not the only signal", "Subscription users need limit-centric telemetry: caps, windows, resets, and pacing."],
+  ["Usage is spread out", "Every tool and provider has its own page, its own numbers and its own limits."],
+  ["Many computers hide the total", "A desktop, a laptop and a server can each look fine while the total runs high."],
+  ["Cost and limits are different questions", "API users want to know the spend. Subscription users want to know how close they are to the cap."],
 ];
 
-const roadmap = ["Core + ingest", "Collector", "Analytics API", "Dashboard", "Alerting", "Deployment packaging"];
+const ways = [
+  ["Collector", "A small program for Windows, Linux and macOS. It reads local transcripts. Built in today: Claude Code."],
+  ["Gateway", "aiProviderProxy sends the usage of every tool that goes through it, for any provider."],
+  ["OpenTelemetry", "Send GenAI spans over OTLP/HTTP JSON. Off by default."],
+  ["HTTP API", "Post events to /api/v2/ingest/events from your own code. TypeScript and Python clients are in the repository."],
+];
 ---
 
 <BaseLayout>
@@ -31,14 +36,14 @@ const roadmap = ["Core + ingest", "Collector", "Analytics API", "Dashboard", "Al
     <section class="hero">
       <div class="container hero-inner">
         <div>
-          <p class="eyebrow">Self-hosted AI token telemetry</p>
+          <p class="eyebrow">Self-hosted AI usage and cost tracking</p>
           <h1>tokemetry</h1>
           <p class="hero-copy">
-            Track Claude Code usage across every machine, monitor subscription limits, and predict burn-rate before you hit the wall.
+            One place to see what your AI usage costs and how close you are to your limits. Every provider, every tool, every computer, on your own server.
           </p>
           <div class="hero-actions">
             <a class="button primary" href="https://github.com/heffter/tokemetry">View on GitHub</a>
-            <a class="button" href="/docs/architecture">Read the architecture</a>
+            <a class="button" href="/docs/deployment">Run it in minutes</a>
           </div>
         </div>
         <DashboardMock />
@@ -48,8 +53,8 @@ const roadmap = ["Core + ingest", "Collector", "Analytics API", "Dashboard", "Al
     <section id="product" class="section light">
       <div class="container">
         <div class="section-header">
-          <h2>Built for Claude Code power users.</h2>
-          <p>tokemetry treats AI coding usage as operational telemetry, not a generic analytics dashboard.</p>
+          <h2>Built for people who use AI tools every day.</h2>
+          <p>Self-hosted, open source, and no telemetry to anyone.</p>
         </div>
         <div class="problem-grid">
           {problems.map(([title, copy]) => (
@@ -65,20 +70,28 @@ const roadmap = ["Core + ingest", "Collector", "Analytics API", "Dashboard", "Al
     <section class="section">
       <div class="container">
         <div class="section-header">
-          <h2>Collectors normalize usage. Your server owns the history.</h2>
+          <h2>Four ways in. One server keeps the history.</h2>
           <p>
-            Collectors parse local usage metadata, queue offline-safe events, and upload normalized counters to a private server behind HTTPS or WireGuard.
+            Choose what fits each tool. All four end in the same server, which removes duplicates, prices the usage and keeps it on your own disk.
           </p>
         </div>
         <ArchitectureDiagram />
+        <div class="feature-grid">
+          {ways.map(([title, copy]) => (
+            <article class="feature-card">
+              <h3>{title}</h3>
+              <p>{copy}</p>
+            </article>
+          ))}
+        </div>
       </div>
     </section>
 
     <section class="section alt">
       <div class="container">
         <div class="section-header">
-          <h2>Signals developers actually need.</h2>
-          <p>Short cards, durable data, and provider boundaries that leave room for the product to grow.</p>
+          <h2>What you get.</h2>
+          <p>Pages for Now, Trends, Costs, Requests, Sessions, Limits, Machines, Sources, Pricing, Alerts and more.</p>
         </div>
         <div class="feature-grid">
           {features.map(([title, copy]) => (
@@ -94,14 +107,14 @@ const roadmap = ["Core + ingest", "Collector", "Analytics API", "Dashboard", "Al
     <section class="section">
       <div class="container">
         <div class="section-header">
-          <h2>Conversation content never leaves the machine.</h2>
-          <p>The collector is designed to upload usage metadata and counters, not prompts, responses, or source code.</p>
+          <h2>Prompts and answers are never stored.</h2>
+          <p>tokemetry keeps token counts, model, times, session id, project path, git branch, client version, machine name, limits and similar technical data.</p>
         </div>
         <ul class="privacy-list">
-          <li>OAuth tokens remain on the collector machine.</li>
-          <li>The server is intended to run privately, commonly behind WireGuard.</li>
-          <li>API tokens are bearer-token authenticated and stored hashed.</li>
-          <li>Stored telemetry keeps provenance attached to the number.</li>
+          <li>Provider sign-ins never leave the computer they are on.</li>
+          <li>Each client gets its own token with the fewest rights it needs.</li>
+          <li>Uploads without a valid token are refused before the body is read. The container is unprivileged and read-only.</li>
+          <li>Keep it on your home network, or put it behind HTTPS or a VPN. Your choice.</li>
         </ul>
       </div>
     </section>
@@ -109,20 +122,20 @@ const roadmap = ["Core + ingest", "Collector", "Analytics API", "Dashboard", "Al
     <section class="section light">
       <div class="container">
         <div class="section-header">
-          <h2>Infrastructure, not a toy script.</h2>
-          <p>Python 3.12, FastAPI, Postgres, provider adapters, strict quality gates, and a dashboard designed for repeated operational use.</p>
+          <h2>Runs on any Docker host.</h2>
+          <p>A mini PC, a home server, a 64-bit Raspberry Pi, a NAS or a VPS. amd64 or arm64. One container with SQLite by default, Postgres if you want it.</p>
         </div>
-        <div class="roadmap">
-          {roadmap.map((item) => <div class="roadmap-item">{item}</div>)}
+        <div class="cta-row">
+          <a class="button primary" href="/docs/deployment">See the shortest path</a>
         </div>
       </div>
     </section>
 
     <section class="final-cta">
       <div class="container">
-        <h2>Follow the project while the first self-hosted release takes shape.</h2>
+        <h2>Try version 0.2.0 on your own server.</h2>
         <div class="cta-row">
-          <a class="button primary" href="https://github.com/heffter/tokemetry">Star on GitHub</a>
+          <a class="button primary" href="https://github.com/heffter/tokemetry">View on GitHub</a>
           <a class="button" href="/docs">Read the docs</a>
         </div>
       </div>

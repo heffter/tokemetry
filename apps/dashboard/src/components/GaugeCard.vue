@@ -20,27 +20,26 @@ const props = withDefaults(
     limit: Limit;
     history?: number[];
     projected?: number | null;
-    /** Registry-derived window labels; falls back to the Anthropic seed. */
+    /** Display name of the limit's provider; its id when left out. */
+    providerName?: string;
+    /** Registry-derived window labels of the limit's provider. */
     windowLabels?: Record<string, string>;
   }>(),
-  { history: () => [], projected: null, windowLabels: undefined }
+  {
+    history: () => [],
+    projected: null,
+    providerName: '',
+    windowLabels: undefined,
+  }
 );
 
 // A snapshot older than this is flagged: the collector has not reported
 // recently so the reading (and its reset) may be behind the live window.
 const STALE_SECONDS = 600;
-const PROVIDER_LABELS: Record<string, string> = {
-  anthropic: 'Anthropic',
-  openai: 'OpenAI',
-  zai: 'Z.ai',
-};
 
 const status = computed(() => utilizationStatus(props.limit.utilization_pct));
 const color = computed(() => `var(--status-${status.value})`);
 const width = computed(() => `${Math.min(100, props.limit.utilization_pct)}%`);
-const providerLabel = computed(
-  () => PROVIDER_LABELS[props.limit.provider] ?? props.limit.provider
-);
 
 // A far-out reset (any provider's long window, not just Anthropic's weekly)
 // reads better as an absolute date than a long countdown; a near reset keeps
@@ -72,7 +71,7 @@ const resetTitle = computed(() => {
   <div class="card gauge">
     <div class="head">
       <div class="heading">
-        <span class="provider">{{ providerLabel }}</span>
+        <span class="provider">{{ providerName || limit.provider }}</span>
         <span>{{ windowLabel(limit.window_kind, windowLabels) }}</span>
       </div>
       <span class="tabular pct" :style="{ color }">{{

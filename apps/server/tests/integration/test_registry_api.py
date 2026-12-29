@@ -74,10 +74,10 @@ class TestProvidersEndpoint:
     def test_unknown_provider_visible_as_unregistered(
         self, client: TestClient, auth: dict[str, str]
     ) -> None:
-        _ingest(client, auth, _event(provider="mistral", native_model="mistral-large"))
+        _ingest(client, auth, _event(provider="acme", native_model="acme-large"))
         rows = client.get("/api/v2/providers", headers=auth).json()
-        mistral = next(row for row in rows if row["id"] == "mistral")
-        assert mistral["registered"] is False
+        acme = next(row for row in rows if row["id"] == "acme")
+        assert acme["registered"] is False
 
 
 class TestModelsEndpoint:
