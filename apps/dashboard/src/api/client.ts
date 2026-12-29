@@ -447,8 +447,11 @@ export class ApiClient {
     return this.request<TokenInfo[]>('/api/v1/tokens');
   }
 
-  createToken(label: string): Promise<CreatedToken> {
-    return this.request<CreatedToken>('/api/v1/tokens', 'POST', { label });
+  createToken(label: string, scopes: string[]): Promise<CreatedToken> {
+    return this.request<CreatedToken>('/api/v1/tokens', 'POST', {
+      label,
+      scopes,
+    });
   }
 
   revokeToken(label: string): Promise<void> {
@@ -727,6 +730,7 @@ export interface TokenInfo {
   created_at: string;
   last_used: string | null;
   revoked: boolean;
+  scopes: string[];
 }
 
 export interface CreatedToken {

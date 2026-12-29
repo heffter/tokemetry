@@ -237,7 +237,9 @@ async def execute_deletion(
     if recompute_rollups and preview.affected_days:
         await session.execute(
             delete(models.DailyRollup).where(
-                models.DailyRollup.day.in_(preview.affected_days)
+                models.DailyRollup.day.in_(preview.affected_days),
+                # Nothing could bring these back; see refresh_rollups_for_days.
+                models.DailyRollup.day.not_in(select(models.PurgedDay.day)),
             )
         )
         recomputed = await refresh_rollups_for_days(

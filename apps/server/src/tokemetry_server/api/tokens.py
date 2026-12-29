@@ -28,7 +28,7 @@ router = APIRouter(prefix="/api/v1/tokens", tags=["tokens"])
 @router.post("", response_model=TokenCreatedOut, status_code=status.HTTP_201_CREATED)
 async def create_token(
     payload: TokenCreateRequest,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(require_scopes(ADMIN_TOKENS)),
 ) -> TokenCreatedOut:
     """Mint a new API token; the secret is returned only in this response."""
@@ -63,7 +63,7 @@ async def create_token(
 
 @router.get("", response_model=list[TokenInfoOut])
 async def list_tokens(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(ADMIN_TOKENS)),
 ) -> list[TokenInfoOut]:
     """List token metadata (never the secrets)."""
@@ -83,7 +83,7 @@ async def list_tokens(
 @router.delete("/{label}", status_code=status.HTTP_204_NO_CONTENT)
 async def revoke_token(
     label: str,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(require_scopes(ADMIN_TOKENS)),
 ) -> Response:
     """Revoke a token by label."""

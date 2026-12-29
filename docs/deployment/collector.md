@@ -2,7 +2,7 @@
 
 Run one collector per machine that uses Claude Code. It tails the local
 transcripts and polls the limit endpoint, uploading to the server over
-WireGuard.
+the LAN or WireGuard.
 
 ## Quick install (one command)
 
@@ -15,7 +15,6 @@ Linux / macOS:
 ```bash
 deploy/collector/install.sh \
   --server-url http://10.10.0.1:8787 \
-  --token tkm_your_token \
   --machine-name my-laptop
 ```
 
@@ -24,44 +23,43 @@ Windows (PowerShell):
 ```powershell
 deploy\collector\install.ps1 `
   -ServerUrl http://10.10.0.1:8787 `
-  -Token tkm_your_token `
   -MachineName my-desktop
 ```
 
-Omit the token to install and scaffold a placeholder config without starting
-the service; edit the config, then re-run to finish (re-running never
-overwrites your edited config). Re-running also upgrades an existing install.
+The installer asks for the token (or takes it from `TOKEMETRY_TOKEN`), asks the
+server whether it accepts it, and stops with the reason if not. Re-running
+upgrades an existing install and changes only the settings you pass, which is
+also how you point a collector at another server. `--uninstall` / `-Uninstall`
+removes it and keeps the config and the queue.
 
 The per-platform guides — [Windows](collector-windows.md),
 [Linux](collector-linux.md), [macOS](collector-macos.md) — lead with the same
 installer and add platform-specific troubleshooting. The rest of this page is
 the manual, step-by-step path if you would rather do it by hand.
 
-## Install
+## Install without a service
 
-The collector is a Python package. Install it with pipx or uv (Python 3.12+):
+`--no-service` (`-NoService` on Windows) installs and configures the collector
+and leaves starting it to you:
 
 ```bash
-uv tool install "tokemetry-collector @ git+https://github.com/heffter/tokemetry.git#subdirectory=apps/collector"
-# or, from a clone:
-uv tool install ./apps/collector
+deploy/collector/install.sh --server-url http://10.10.0.1:8787 --no-service
 ```
 
-This puts `tokemetry-collector` on your PATH.
+The program is then `~/.local/share/tokemetry/collector/bin/tokemetry-collector`
+(Windows: `%LOCALAPPDATA%\tokemetry\collector\Scripts\tokemetry-collector.exe`)
+and its config `~/.config/tokemetry/collector.toml`. The commands below call the
+program by its name; use the full path or put it on your PATH.
 
-## Configure
+Please do not install the package with `pip`, `pipx` or `uv tool`. They do not
+use this repository's lock file, so they fetch library versions that nobody has
+checked, and `pip` and `pipx` would look for our core package on PyPI, where it
+is not ours.
+
+Ask the server whether it is reachable and accepts the token (uploads nothing):
 
 ```bash
-mkdir -p ~/.config/tokemetry
-cp deploy/collector.example.toml ~/.config/tokemetry/collector.toml
-# Edit: server_url (the WireGuard address), api_token (mint one in the
-# dashboard, or use the bootstrap token to start), and machine_name.
-```
-
-Verify it can see your usage without uploading anything:
-
-```bash
-tokemetry-collector --config ~/.config/tokemetry/collector.toml --dry-run
+tokemetry-collector --config ~/.config/tokemetry/collector.toml --check
 ```
 
 Import history once (from Claude Code's stats cache), then run normally:
@@ -93,19 +91,28 @@ launchctl load ~/Library/LaunchAgents/com.tokemetry.collector.plist
 
 ### Windows (Scheduled Task)
 
-Run in PowerShell as the user who runs Claude Code:
+`install.ps1` needs no Scheduled Task and no administrator rights. If you prefer
+a task, run this in an elevated PowerShell as the user who runs Claude Code:
 
 ```powershell
 deploy\collector\windows\Register-Collector.ps1 `
-  -CollectorPath "$env:USERPROFILE\.local\bin\tokemetry-collector.exe" `
+  -CollectorPath "$env:LOCALAPPDATA\tokemetry\collector\Scripts\tokemetry-collector.exe" `
   -ConfigPath   "$env:USERPROFILE\.config\tokemetry\collector.toml"
 Start-ScheduledTask -TaskName tokemetry-collector
 ```
 
 ## Notes
 
+- A relative `state_db_path` is taken from the directory of the config file.
+  Earlier versions took it from the working directory of the service. After an
+  upgrade such a collector starts a new state file and reads the transcripts
+  again, which the server deduplicates.
+
 - The collector is offline- and crash-safe: usage is queued locally in SQLite
   and uploaded when the server is reachable; the server deduplicates, so
   re-runs never double-count.
-- The Anthropic OAuth token never leaves the machine; only utilization
+- Uploaded are token counts, model, time, session id, project path, git branch,
+  client version, machine name and limits (for Codex with the account id); no
+  prompts and no answers.
+- The Anthropic OAuth token never leaves the machine; of the limits only utilization
   percentages are uploaded (see [collector overview](../collector/overview.md)).

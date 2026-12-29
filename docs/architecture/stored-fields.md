@@ -47,6 +47,8 @@ Per attempt. No content.
 - `app_settings` -- runtime settings including channel secrets; secret fields
   are masked in API responses.
 - `retention_status` -- per-category retention worker counters.
+- `purged_days` -- days whose raw events retention deleted; their rollups are
+  never recomputed.
 
 ## Not stored
 

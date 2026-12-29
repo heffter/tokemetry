@@ -5,6 +5,7 @@ Exposes maintenance commands an operator runs out of band:
     python -m tokemetry_server backfill-registries [--force]
     python -m tokemetry_server backfill-usage-events
     python -m tokemetry_server verify-backfill
+    python -m tokemetry_server backup --to FILE
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+from pathlib import Path
 
 import sqlalchemy as sa
 
@@ -19,6 +21,7 @@ from tokemetry_server.config import get_settings
 from tokemetry_server.db.backfill import backfill_usage_events_v2, verify_backfill
 from tokemetry_server.db.migrate import upgrade_to_head
 from tokemetry_server.db.session import create_engine, create_session_factory
+from tokemetry_server.ops.sqlite_backup import BackupError, backup_database, sqlite_path
 from tokemetry_server.services.registry_backfill import RegistryBackfill
 
 
@@ -71,6 +74,18 @@ def _run_verify_backfill() -> None:
         raise SystemExit(1)
 
 
+def _run_backup(target: Path) -> None:
+    """Copy the configured SQLite database to one file; safe while in use."""
+    source = sqlite_path(get_settings().database_url)
+    if source is None:
+        raise SystemExit("backup: only for a SQLite file; use deploy/backup.sh for Postgres")
+    try:
+        backup_database(source, target)
+    except BackupError as exc:
+        raise SystemExit(f"backup: {exc}") from exc
+    print(f"backup: {source.resolve()} -> {target} ({target.stat().st_size} bytes, checked)")
+
+
 def main(argv: list[str] | None = None) -> None:
     """Parse arguments and dispatch the requested admin command."""
     parser = argparse.ArgumentParser(
@@ -94,6 +109,11 @@ def main(argv: list[str] | None = None) -> None:
         "verify-backfill",
         help="Verify v1-to-v2 backfill count/sum equality; exit 1 on mismatch",
     )
+    backup = subparsers.add_parser(
+        "backup",
+        help="Copy the SQLite database to one consistent file, also while it is in use",
+    )
+    backup.add_argument("--to", type=Path, required=True, help="File to write (must not exist)")
     args = parser.parse_args(argv)
 
     if args.command == "backfill-registries":
@@ -102,6 +122,8 @@ def main(argv: list[str] | None = None) -> None:
         _run_usage_backfill()
     elif args.command == "verify-backfill":
         _run_verify_backfill()
+    elif args.command == "backup":
+        _run_backup(args.to)
 
 
 if __name__ == "__main__":

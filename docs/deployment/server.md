@@ -23,6 +23,9 @@ The app is now reachable only on `http://<WG_ADDRESS>:8787` — the port is
 published on the WireGuard address, never the public interface. Open that URL
 from a machine on the VPN and enter the bootstrap token to connect.
 
+For a NAS on the LAN with one container and SQLite, see
+[synology.md](synology.md).
+
 ## What runs
 
 | Service | Role |
@@ -48,6 +51,9 @@ All settings are `TOKEMETRY_`-prefixed environment variables (see
 - `TOKEMETRY_API_BOOTSTRAP_TOKEN` — first-run/admin token; mint per-client
   tokens through the dashboard Settings view or `POST /api/v1/tokens`, then
   keep the bootstrap token for administration only.
+- `TOKEMETRY_BACKUP_DIR` — directory for daily copies of a SQLite database
+  (`TOKEMETRY_BACKUP_INTERVAL_HOURS`, `TOKEMETRY_BACKUP_KEEP`). Unset by default;
+  the Compose setup backs Postgres up with the `backup` service instead.
 - `TOKEMETRY_SUBSCRIPTION_MONTHLY_USD` — shows the value multiple.
 - Alert channels — `TOKEMETRY_NTFY_TOPIC`, `TOKEMETRY_TELEGRAM_*`,
   `TOKEMETRY_SMTP_*` (see [alerting](../alerting.md)).
@@ -70,7 +76,11 @@ never the public interface). The app also enforces, in-process (Task 70.5):
 - **CORS** — no cross-origin browser access by default (the dashboard is served
   same-origin). Grant specific origins with `TOKEMETRY_CORS_ALLOW_ORIGINS` (a
   comma-separated allowlist).
-- **Secure headers** — every response carries `X-Content-Type-Options`,
+- **Interactive API pages** — `/docs` and `/redoc` are off, because they load
+  scripts from a CDN next to the dashboard. Turn them on for development with
+  `TOKEMETRY_API_DOCS_ENABLED=true`.
+- **Secure headers** — a Content-Security-Policy that only allows what the
+  server itself delivers; every response carries `X-Content-Type-Options`,
   `X-Frame-Options`, `Referrer-Policy`, and `Cross-Origin-Opener-Policy`.
 - **WebSocket cap** — at most `TOKEMETRY_WS_MAX_CONNECTIONS_PER_TOKEN` (default
   8) concurrent stream connections per token.
@@ -111,9 +121,9 @@ sudo chown -R tokemetry:tokemetry /opt/tokemetry
 
 # 2. Create the virtualenv and install the server + build the dashboard.
 cd /opt/tokemetry
-sudo -u tokemetry uv venv apps/server/.venv
-sudo -u tokemetry uv pip install --python apps/server/.venv ./apps/server
-sudo -u tokemetry npm --prefix apps/dashboard ci
+sudo -u tokemetry env UV_PROJECT_ENVIRONMENT=/opt/tokemetry/apps/server/.venv \
+  uv sync --frozen --no-dev --package tokemetry-server
+sudo -u tokemetry npm --prefix apps/dashboard ci --ignore-scripts
 sudo -u tokemetry npm --prefix apps/dashboard run build
 
 # 3. Data directory (for the SQLite database).

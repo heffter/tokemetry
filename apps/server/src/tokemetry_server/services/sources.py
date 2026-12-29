@@ -15,9 +15,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tokemetry_core.usage_v2 import SourceRef
+from tokemetry_core.usage_v2 import SourceRef, SourceType
 
 from tokemetry_server.db import models
 from tokemetry_server.services.data_quality import DataQualityService
@@ -31,12 +31,51 @@ DEFAULT_STALE_THRESHOLDS: dict[str, float] = {
 DEFAULT_STALE_SECONDS = 1800.0
 
 
+class SourceRevokedError(Exception):
+    """A revoked source tried to report (FR-SOURCE-012)."""
+
+
 class SourceRegistryService:
     """Resolves ``SourceRef`` payloads to ``sources`` rows, creating on first sight."""
 
     def __init__(self, session: AsyncSession) -> None:
         """Create the service bound to the caller's transaction."""
         self._session = session
+
+    async def refuse_revoked(self, source: SourceRef | None, machine: str | None) -> None:
+        """Refuse the report of a revoked source; every ingest route asks this.
+
+        The collector of one computer appears as several sources, one per kind
+        of report, and some reports name none. Revoking any of them therefore
+        stops everything this computer's collector reports.
+
+        Raises:
+            SourceRevokedError: If the source, or the collector of the machine,
+                was revoked.
+        """
+        known = models.Source
+        matches = []
+        if source is not None:
+            matches.append(
+                and_(
+                    known.type == str(source.type),
+                    known.name == source.name,
+                    known.instance_id.is_not_distinct_from(source.instance_id),
+                )
+            )
+        if source is None or source.type == SourceType.COLLECTOR:
+            computers = {machine, source.instance_id if source else None} - {None}
+            matches.append(
+                and_(
+                    known.type == str(SourceType.COLLECTOR),
+                    known.instance_id.in_(sorted(str(name) for name in computers)),
+                )
+            )
+        revoked = await self._session.scalar(
+            select(known.name).where(known.revoked.is_(True), or_(*matches)).limit(1)
+        )
+        if revoked is not None:
+            raise SourceRevokedError(revoked)
 
     async def resolve_or_create(
         self,
@@ -51,7 +90,12 @@ class SourceRegistryService:
         row (``billing_mode='api_billed'`` by default, D-007); a repeat advances
         ``last_seen`` (never backwards), bumps ``version``, and fills a missing
         machine or token label without overwriting an existing one.
+
+        Raises:
+            SourceRevokedError: If the source was revoked; the caller's
+                transaction must not be committed.
         """
+        await self.refuse_revoked(source, machine)
         source_type = str(source.type)
         stmt = select(models.Source).where(
             models.Source.type == source_type,

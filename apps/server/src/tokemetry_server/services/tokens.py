@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tokemetry_server.db import models
-from tokemetry_server.scopes import ALL_SCOPES, validate_scopes
+from tokemetry_server.scopes import DEFAULT_SCOPES, validate_scopes
 from tokemetry_server.security import generate_token, hash_token
 
 
@@ -53,15 +53,15 @@ async def create_token(
 ) -> CreatedToken:
     """Create and store a new token; return its one-time plaintext.
 
-    ``scopes`` default to the full set for compatibility with pre-scope token
-    creation; unknown scopes are rejected (:class:`UnknownScopeError`).
+    ``scopes`` default to those of a collector (:data:`DEFAULT_SCOPES`), so that
+    more has to be asked for; unknown scopes are rejected (:class:`UnknownScopeError`).
 
     Raises:
         DuplicateLabelError: If the label is already in use.
         UnknownScopeError: If any requested scope is unknown.
     """
     resolved_scopes = (
-        list(ALL_SCOPES) if scopes is None else validate_scopes(scopes)
+        list(DEFAULT_SCOPES) if scopes is None else validate_scopes(scopes)
     )
 
     existing = await session.execute(

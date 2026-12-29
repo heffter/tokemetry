@@ -77,7 +77,7 @@ def _from_body(body: RetentionPolicyBody) -> RetentionPolicy:
 
 @router.get("", response_model=RetentionPolicyBody)
 async def get_retention_policy(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(ADMIN_RETENTION)),
 ) -> RetentionPolicyBody:
     """Return the resolved retention policy (defaults plus stored overrides)."""
@@ -87,7 +87,7 @@ async def get_retention_policy(
 @router.put("", response_model=RetentionPolicyBody)
 async def put_retention_policy(
     body: RetentionPolicyBody,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(require_scopes(ADMIN_RETENTION)),
 ) -> RetentionPolicyBody:
     """Validate and persist a full retention policy, auditing the change."""
@@ -103,7 +103,7 @@ async def put_retention_policy(
 
 @router.get("/status", response_model=RetentionStatusResponse)
 async def get_retention_status(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(ADMIN_RETENTION)),
 ) -> RetentionStatusResponse:
     """Return each category's policy plus its last retention-worker outcome."""

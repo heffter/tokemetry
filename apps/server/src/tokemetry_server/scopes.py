@@ -23,9 +23,10 @@ ADMIN_TOKENS = "admin:tokens"
 ADMIN_CORRECTIONS = "admin:corrections"
 ADMIN_PRICING = "admin:pricing"
 ADMIN_RETENTION = "admin:retention"
+#: Alert rules and notification channels, including the credentials of these.
+ADMIN_ALERTS = "admin:alerts"
 
-#: The full scope set, in a stable order (the compatibility default that
-#: existing tokens receive on upgrade so current collectors keep working).
+#: The full scope set, in a stable order.
 ALL_SCOPES: tuple[str, ...] = (
     INGEST_EVENTS,
     INGEST_LIMITS,
@@ -36,7 +37,12 @@ ALL_SCOPES: tuple[str, ...] = (
     ADMIN_CORRECTIONS,
     ADMIN_PRICING,
     ADMIN_RETENTION,
+    ADMIN_ALERTS,
 )
+
+#: What a token gets when its creation names no scopes: enough for a collector,
+#: and nothing that reads or changes anything.
+DEFAULT_SCOPES: tuple[str, ...] = (INGEST_EVENTS, INGEST_LIMITS)
 
 #: Every recognized scope; anything else is rejected at token creation.
 KNOWN_SCOPES: frozenset[str] = frozenset(ALL_SCOPES)

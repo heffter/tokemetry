@@ -19,7 +19,9 @@ from tokemetry_server.db.base import Base
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # The server migrates on startup, in its own process: keep its loggers. By
+    # default this disables them, and a failed start then says nothing.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

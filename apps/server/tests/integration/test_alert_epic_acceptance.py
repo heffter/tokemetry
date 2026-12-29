@@ -84,7 +84,7 @@ def _fake_smtp_class(recorder: _Recorder) -> type:
         def __exit__(self, *exc: object) -> Literal[False]:
             return False
 
-        def starttls(self) -> None:
+        def starttls(self, context: object = None) -> None:
             return None
 
         def login(self, user: str, password: str) -> None:

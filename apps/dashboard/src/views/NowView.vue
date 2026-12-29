@@ -285,11 +285,13 @@ const throttledLoad = throttle(() => void load(), 10000);
 function connectStream(): void {
   const { token } = useToken();
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  socket = new WebSocket(
-    `${proto}://${location.host}/api/v1/stream?token=${token.value}`
-  );
+  // The token goes in the first message: an address ends up in server logs.
+  const live = new WebSocket(`${proto}://${location.host}/api/v1/stream`);
+  live.onopen = () => live.send(JSON.stringify({ token: token.value }));
+  socket = live;
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data) as StreamMessage;
+    if (message.type === 'ready') return;
     feed.value.unshift({
       id: feedSeq++,
       text: `${message.machine}: ${message.accepted} ${message.type}`,

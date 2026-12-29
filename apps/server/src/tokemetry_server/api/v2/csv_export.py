@@ -19,8 +19,21 @@ from fastapi.responses import StreamingResponse
 CSV_FORMAT = "csv"
 
 
+#: A spreadsheet takes a cell that starts with one of these for a formula.
+_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _cell(value: Any) -> Any:
+    """Keep names that a client uploaded from running as formulas."""
+    if value is None:
+        return ""
+    if isinstance(value, str) and value.startswith(_FORMULA_STARTS):
+        return "'" + value
+    return value
+
+
 def _row_text(writer: Any, buffer: io.StringIO, values: Sequence[Any]) -> str:
-    writer.writerow(["" if v is None else v for v in values])
+    writer.writerow([_cell(value) for value in values])
     text = buffer.getvalue()
     buffer.seek(0)
     buffer.truncate(0)

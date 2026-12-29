@@ -23,10 +23,11 @@ from tokemetry_server.api.schemas_alerts import (
     TestChannelResult,
 )
 from tokemetry_server.db import models
-from tokemetry_server.scopes import QUERY_READ
+from tokemetry_server.scopes import ADMIN_ALERTS, QUERY_READ
 from tokemetry_server.services.alerting.notifiers import build_notifiers
 from tokemetry_server.services.alerting.rules import ALL_EVALUATOR_KINDS
 from tokemetry_server.services.channel_config import (
+    InvalidChannelError,
     channel_views,
     resolve_channel_settings,
     save_channel_config,
@@ -67,7 +68,7 @@ def _validate_kind(kind: str) -> None:
 
 @router.get("", response_model=list[AlertRuleOut])
 async def list_rules(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[AlertRuleOut]:
     """List all alert rules."""
@@ -78,8 +79,8 @@ async def list_rules(
 @router.post("", response_model=AlertRuleOut, status_code=status.HTTP_201_CREATED)
 async def create_rule(
     payload: AlertRuleIn,
-    session: AsyncSession = Depends(get_session),
-    _: Principal = Depends(require_scopes(QUERY_READ)),
+    session: AsyncSession = Depends(get_session, scope="function"),
+    _: Principal = Depends(require_scopes(ADMIN_ALERTS)),
 ) -> AlertRuleOut:
     """Create an alert rule."""
     _validate_kind(payload.kind)
@@ -110,8 +111,8 @@ async def create_rule(
 async def update_rule(
     rule_id: int,
     payload: AlertRuleIn,
-    session: AsyncSession = Depends(get_session),
-    _: Principal = Depends(require_scopes(QUERY_READ)),
+    session: AsyncSession = Depends(get_session, scope="function"),
+    _: Principal = Depends(require_scopes(ADMIN_ALERTS)),
 ) -> AlertRuleOut:
     """Replace an alert rule's fields."""
     _validate_kind(payload.kind)
@@ -135,8 +136,8 @@ async def update_rule(
 @router.delete("/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_rule(
     rule_id: int,
-    session: AsyncSession = Depends(get_session),
-    _: Principal = Depends(require_scopes(QUERY_READ)),
+    session: AsyncSession = Depends(get_session, scope="function"),
+    _: Principal = Depends(require_scopes(ADMIN_ALERTS)),
 ) -> Response:
     """Delete an alert rule and its events."""
     rule = await session.get(models.AlertRule, rule_id)
@@ -149,7 +150,7 @@ async def delete_rule(
 @router.get("/events", response_model=list[AlertEventOut])
 async def list_events(
     limit: int = 100,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[AlertEventOut]:
     """Return recent alert events, newest first."""
@@ -194,7 +195,7 @@ async def _channels_response(session: AsyncSession, request: Request) -> Channel
 @router.get("/channels", response_model=ChannelsResponse)
 async def get_channels(
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> ChannelsResponse:
     """Return each channel's configured state and its masked fields."""
@@ -206,15 +207,22 @@ async def update_channel(
     name: str,
     payload: ChannelConfigIn,
     request: Request,
-    session: AsyncSession = Depends(get_session),
-    _: Principal = Depends(require_scopes(QUERY_READ)),
+    session: AsyncSession = Depends(get_session, scope="function"),
+    _: Principal = Depends(require_scopes(ADMIN_ALERTS)),
 ) -> ChannelsResponse:
     """Save a channel's settings and hot-swap the notifiers (no restart)."""
-    try:
-        await save_channel_config(session, name, payload.model_dump())
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    await session.flush()
+    # One change at a time, up to its commit: two that are harmless by themselves
+    # could together send a secret to a new address.
+    async with request.app.state.channel_lock:
+        try:
+            await save_channel_config(
+                session, name, payload.model_dump(), request.app.state.settings
+            )
+        except InvalidChannelError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        await session.commit()
     # Rebuild notifiers from the new effective settings and apply immediately.
     effective = await resolve_channel_settings(session, request.app.state.settings)
     notifiers = build_notifiers(effective, request.app.state.http_client)
@@ -226,7 +234,7 @@ async def update_channel(
 async def test_channel(
     channel: str,
     request: Request,
-    _: Principal = Depends(require_scopes(QUERY_READ)),
+    _: Principal = Depends(require_scopes(ADMIN_ALERTS)),
 ) -> TestChannelResult:
     """Send a test notification through one channel and report the outcome."""
     engine = request.app.state.alert_engine
@@ -237,8 +245,8 @@ async def test_channel(
 @router.post("/evaluate", response_model=EvaluateResult)
 async def evaluate_now(
     request: Request,
-    session: AsyncSession = Depends(get_session),
-    _: Principal = Depends(require_scopes(QUERY_READ)),
+    session: AsyncSession = Depends(get_session, scope="function"),
+    _: Principal = Depends(require_scopes(ADMIN_ALERTS)),
 ) -> EvaluateResult:
     """Run the alert engine immediately and return what fired."""
     engine = request.app.state.alert_engine

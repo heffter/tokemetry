@@ -10,7 +10,7 @@
     <string>com.tokemetry.collector</string>
     <key>ProgramArguments</key>
     <array>
-      <string>/Users/CHANGE_ME/.local/bin/tokemetry-collector</string>
+      <string>/Users/CHANGE_ME/.local/share/tokemetry/collector/bin/tokemetry-collector</string>
       <string>--config</string>
       <string>/Users/CHANGE_ME/.config/tokemetry/collector.toml</string>
     </array>

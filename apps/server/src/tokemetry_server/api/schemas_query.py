@@ -335,14 +335,14 @@ class SyncResult(BaseModel):
 class TokenCreateRequest(BaseModel):
     """Request to mint an API token.
 
-    ``scopes`` default to the full set when omitted (compatibility with
-    pre-scope clients); ``source_allowlist`` optionally restricts which
-    reporting sources the token may ingest for.
+    ``scopes`` default to those of a collector, ``ingest:events`` and
+    ``ingest:limits``; ``source_allowlist`` optionally restricts which reporting
+    sources the token may ingest for.
     """
 
     label: str
-    scopes: list[str] | None = None
-    source_allowlist: list[str] | None = None
+    scopes: list[str] | None = Field(default=None, min_length=1)
+    source_allowlist: list[str] | None = Field(default=None, min_length=1)
 
 
 class TokenCreatedOut(BaseModel):

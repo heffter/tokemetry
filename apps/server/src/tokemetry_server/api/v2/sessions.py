@@ -48,7 +48,7 @@ async def sessions_endpoint(
     limit: int = Query(default=50, ge=1, le=200),
     cursor: str | None = Query(default=None),
     filters: QueryFilters = Depends(query_filters),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> SessionsResponse:
     """Session rollups by scoped identity over a bounded range."""
@@ -68,7 +68,7 @@ async def sessions_endpoint(
 @router.get("/sessions/{scoped_id}", response_model=SessionOut)
 async def session_detail_endpoint(
     scoped_id: str,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> SessionOut:
     """One session's rollup by its scoped identity."""
@@ -85,7 +85,7 @@ async def session_detail_endpoint(
 @router.get("/sessions/{scoped_id}/agents", response_model=SessionAgentsResponse)
 async def session_agents_endpoint(
     scoped_id: str,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> SessionAgentsResponse:
     """The agent hierarchy of one session (FR-TRACE-009)."""

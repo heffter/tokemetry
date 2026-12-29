@@ -50,3 +50,37 @@ def test_endpoint_paths() -> None:
         "/api/v2/ingest/limits",
         "/api/v1/ingest/bootstrap",
     ]
+
+
+def _server(status: int, denied: str = "") -> Uploader:
+    """A tokemetry server that answers ``denied`` with ``status``, else accepts."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/health":
+            return httpx.Response(200, json={"status": "ok"})
+        assert request.headers["authorization"] == "Bearer tkm_token"
+        return httpx.Response(status if request.url.path.endswith(denied) else 422)
+
+    return _uploader(handler)
+
+
+def test_check_accepts_a_working_server() -> None:
+    assert _server(200, "/validate").check() is None
+
+
+def test_check_names_the_problem_with_the_token() -> None:
+    assert "does not know" in str(_server(401, "/validate").check())
+    assert "ingest:limits" in str(_server(403, "/limits").check())
+    assert "HTTP 500" in str(_server(500, "/limits").check())
+
+
+def test_check_does_not_take_another_web_server_for_tokemetry() -> None:
+    uploader = _uploader(lambda _: httpx.Response(200, text="<html>DSM</html>"))
+    assert "not a tokemetry server" in str(uploader.check())
+
+
+def test_check_reports_an_unreachable_server() -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    assert "cannot reach http://server" in str(_uploader(handler).check())

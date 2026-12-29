@@ -9,6 +9,8 @@ build on it.
 
 - [Server](deployment/server.md) — Docker Compose on a VPS behind WireGuard, or
   the native systemd unit.
+- [Synology NAS](deployment/synology.md) — one container with SQLite, for the
+  computers on the LAN.
 - [Backup and restore](deployment/backup-restore.md) — nightly dumps, automated
   restore verification, and the manual restore drill.
 - [Grafana](deployment/grafana.md) — point Grafana at the database.

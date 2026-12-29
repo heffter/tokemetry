@@ -22,6 +22,25 @@ _ENDPOINTS = {
 }
 
 
+#: Unauthenticated liveness probe.
+_HEALTH = "/api/v1/health"
+#: Endpoints that check the token before they look at the body. An empty body is
+#: never stored: ``validate`` stores nothing and ``limits`` refuses it.
+_PROBES = {
+    "events": "/api/v2/ingest/validate",
+    "limits": "/api/v2/ingest/limits",
+}
+_PROBE_OK = frozenset({httpx.codes.OK, httpx.codes.UNPROCESSABLE_ENTITY})
+
+
+def _is_tokemetry(response: httpx.Response) -> bool:
+    """Whether a health answer is ours; a NAS answers on many ports."""
+    try:
+        return bool(response.json() == {"status": "ok"})
+    except ValueError:
+        return False
+
+
 class Uploader:
     """Uploads batches to the tokemetry server ingest API."""
 
@@ -35,7 +54,7 @@ class Uploader:
         """Create the uploader.
 
         Args:
-            server_url: Base URL of the server (WireGuard address).
+            server_url: Base URL of the server.
             api_token: Bearer token for authentication.
             client: Optional injected client (for tests); one is created and
                 owned when omitted.
@@ -51,6 +70,31 @@ class Uploader:
         if self._owns_client:
             self._client.close()
 
+    def check(self) -> str | None:
+        """Ask the server whether this collector could upload; store nothing.
+
+        Returns:
+            None when the server is reachable and accepts the token for events
+            and limits, otherwise what is wrong, in words for the user.
+        """
+        try:
+            health = self._client.get(self._base + _HEALTH)
+            if not health.is_success or not _is_tokemetry(health):
+                return f"{self._base} answers, but it is not a tokemetry server"
+            for kind, path in _PROBES.items():
+                status = self._client.post(
+                    self._base + path, json={}, headers=self._headers
+                ).status_code
+                if status == httpx.codes.UNAUTHORIZED:
+                    return "the server does not know this api_token"
+                if status == httpx.codes.FORBIDDEN:
+                    return f"this api_token may not upload {kind} (scope ingest:{kind})"
+                if status not in _PROBE_OK:
+                    return f"unexpected answer for {kind}: HTTP {status}"
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            return f"cannot reach {self._base}: {exc}"
+        return None
+
     def send(self, kind: str, payload: dict[str, object]) -> bool:
         """POST a batch; return True on a 2xx response, False otherwise.
 
@@ -61,7 +105,9 @@ class Uploader:
         try:
             response = self._client.post(url, json=payload, headers=self._headers)
         except httpx.HTTPError as exc:
-            logger.warning("upload of {} batch failed (network): {}", kind, exc)
+            logger.warning(
+                "upload of {} batch failed ({}): {}", kind, type(exc).__name__, self._base
+            )
             return False
         if response.is_success:
             return True

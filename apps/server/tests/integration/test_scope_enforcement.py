@@ -75,12 +75,16 @@ def test_websocket_requires_query_read(client: TestClient, auth: dict[str, str])
     ingest_token = _make_token(client, auth, "ws-ingest", [INGEST_EVENTS])
     with (
         pytest.raises(WebSocketDisconnect),
-        client.websocket_connect(f"/api/v1/stream?token={ingest_token}"),
+        client.websocket_connect(
+            "/api/v1/stream", headers={"Authorization": f"Bearer {ingest_token}"}
+        ),
     ):
         pass
 
     query_token = _make_token(client, auth, "ws-query", [QUERY_READ])
-    with client.websocket_connect(f"/api/v1/stream?token={query_token}"):
+    with client.websocket_connect(
+        "/api/v1/stream", headers={"Authorization": f"Bearer {query_token}"}
+    ):
         pass  # accepted
 
 

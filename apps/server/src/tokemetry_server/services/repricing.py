@@ -137,6 +137,8 @@ async def revert(
         target.active = True
         reverted += 1
 
+    await session.flush()
+    await _refresh_affected_rollups(session, rows)
     _audit(
         session, actor, "reprice_revert", provider, native_model,
         {"start": start.isoformat(), "end": end.isoformat(), "reverted": reverted,

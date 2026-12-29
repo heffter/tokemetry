@@ -15,7 +15,7 @@ query endpoints (FR-INGEST-004).
 from __future__ import annotations
 
 import hmac
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -23,6 +23,8 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.applications import Starlette
+from tokemetry_core.usage_v2 import SourceRef, SourceType
 
 from tokemetry_server.config import Settings
 from tokemetry_server.db import models
@@ -31,11 +33,34 @@ from tokemetry_server.security import hash_token
 
 _bearer = HTTPBearer(auto_error=False)
 
-_UNAUTHORIZED = HTTPException(
-    status_code=status.HTTP_401_UNAUTHORIZED,
-    detail="Missing or invalid bearer token",
-    headers={"WWW-Authenticate": "Bearer"},
-)
+
+def require_allowed_report(
+    principal: Principal, source: SourceRef, machine: str | None
+) -> None:
+    """Hold a restricted token to its sources, and a collector to its computer.
+
+    A collector stands for one computer, and revoking it stops that computer, so
+    one may not call itself by the name of another.
+    """
+    require_allowed_source(principal, (source.name,))
+    if source.type == SourceType.COLLECTOR:
+        for name in (source.instance_id, machine):
+            if name is not None:
+                require_allowed_source(principal, (name,))
+
+
+def _unauthorized() -> HTTPException:
+    """A new 401 for every refusal.
+
+    Never raise a shared instance: Python adds to its traceback each time, which
+    keeps the frames of every refused request alive, so anyone without a token
+    could fill the memory.
+    """
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Missing or invalid bearer token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 @dataclass(frozen=True)
@@ -52,12 +77,52 @@ class Principal:
         return scope in self.scopes
 
 
+def require_allowed_source(principal: Principal, names: Iterable[str]) -> None:
+    """Refuse a report that a restricted token may not make (FR-SEC-004).
+
+    ``names`` are the names the report goes by; one on the allowlist is enough.
+
+    Raises:
+        HTTPException: 403 when the token has an allowlist and none is on it.
+    """
+    if principal.source_allowlist is not None and not set(names) & set(
+        principal.source_allowlist
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="this token may not report for that source",
+        )
+
+
 def _matches_bootstrap(token: str, settings: Settings) -> bool:
     """Constant-time comparison against the configured bootstrap token."""
     configured = settings.api_bootstrap_token
     if not configured:
         return False
-    return hmac.compare_digest(token, configured)
+    # As bytes: comparing str raises for non-ASCII input.
+    return hmac.compare_digest(token.encode("utf-8"), configured.encode("utf-8"))
+
+
+async def is_known_token(app: Starlette, authorization: str) -> bool:
+    """Whether an ``Authorization`` header carries a valid token.
+
+    For the check before the body of a request is read; what the token may do is
+    decided by :func:`require_scopes`.
+    """
+    scheme, _, token = authorization.partition(" ")
+    token = token.strip()
+    if scheme.lower() != "bearer" or not token:
+        return False
+    if _matches_bootstrap(token, app.state.settings):
+        return True
+    async with app.state.session_factory() as session:
+        found = await session.scalar(
+            select(models.ApiToken.id).where(
+                models.ApiToken.token_hash == hash_token(token),
+                models.ApiToken.revoked.is_(False),
+            )
+        )
+    return found is not None
 
 
 async def require_token(
@@ -70,7 +135,7 @@ async def require_token(
         HTTPException: 401 when no valid token is presented.
     """
     if credentials is None or not credentials.credentials:
-        raise _UNAUTHORIZED
+        raise _unauthorized()
     token = credentials.credentials
     settings: Settings = request.app.state.settings
 
@@ -87,7 +152,7 @@ async def require_token(
     async with session_factory() as session:
         principal = await _consume_db_token(session, token_hash)
         if principal is None:
-            raise _UNAUTHORIZED
+            raise _unauthorized()
         await session.commit()
         return principal
 
@@ -146,7 +211,7 @@ async def _consume_db_token(session: AsyncSession, token_hash: str) -> Principal
         label=token_row.label,
         scopes=frozenset(token_row.scopes or []),
         source_allowlist=list(token_row.source_allowlist)
-        if token_row.source_allowlist
+        if token_row.source_allowlist is not None
         else None,
         is_bootstrap=False,
     )

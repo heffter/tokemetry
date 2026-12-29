@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #: Maps async SQLAlchemy drivers to the sync driver Alembic runs with.
@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     #: tokens, so the first collector can authenticate before any token has
     #: been minted through the API. Leave unset in steady state.
     api_bootstrap_token: str | None = Field(default=None)
+
+    #: Serve the interactive API pages ``/docs`` and ``/redoc``. They load scripts
+    #: from a CDN into the origin whose storage holds the dashboard's token.
+    api_docs_enabled: bool = Field(default=False)
 
     #: Run Alembic migrations to head on startup. Convenient for a
     #: single-node deployment; disable to manage migrations out of band.
@@ -80,6 +84,14 @@ class Settings(BaseSettings):
     retention_worker_interval_seconds: float = Field(default=3600.0, gt=0)
     #: Maximum rows deleted per category per retention sweep.
     retention_worker_batch_size: int = Field(default=5000, ge=1)
+
+    #: Directory for scheduled copies of a SQLite database; unset disables them.
+    #: Postgres deployments back up with ``deploy/backup.sh`` instead.
+    backup_dir: Path | None = Field(default=None)
+    #: Hours between scheduled backups.
+    backup_interval_hours: float = Field(default=24.0, gt=0)
+    #: Number of scheduled backups kept; older ones are deleted.
+    backup_keep: int = Field(default=7, ge=1)
 
     #: IANA timezone name used to evaluate alert quiet hours (e.g.
     #: "Europe/Budapest"). Defaults to UTC; an unknown name falls back to UTC.
@@ -146,6 +158,14 @@ class Settings(BaseSettings):
     #: attempt events (Epic TOK-11). Disabled by default (D-009); core ingest
     #: never depends on it (FR-OTEL-004).
     otel_receiver_enabled: bool = Field(default=False)
+
+    @field_validator("api_bootstrap_token")
+    @classmethod
+    def _refuse_example_token(cls, value: str | None) -> str | None:
+        """Refuse the placeholders of the example files, which anyone can read."""
+        if value is not None and value.strip().startswith(("tkm_change_me", "tkm_replace_me")):
+            raise ValueError("replace the example token by a long random one")
+        return value
 
     @property
     def cors_allow_origin_list(self) -> list[str]:

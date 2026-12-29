@@ -27,10 +27,12 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from tokemetry_core.projects import DEFAULT_ROOTS
 from tokemetry_core.usage_v2 import UsageEventV2
 
 from tokemetry_server.db import models
@@ -38,6 +40,7 @@ from tokemetry_server.services.data_quality import DataQualityService
 from tokemetry_server.services.logical_requests import LogicalRequestService
 from tokemetry_server.services.privacy import PrivacyValidator
 from tokemetry_server.services.revisions import ConflictMode, Outcome, RevisionEngine
+from tokemetry_server.services.rollups import refresh_rollups_for_days
 from tokemetry_server.services.sources import (
     SourceHealthService,
     SourceRegistryService,
@@ -91,6 +94,7 @@ class IngestV2Service:
         privacy: PrivacyValidator | None = None,
         data_quality: DataQualityService | None = None,
         max_returned_ids: int = DEFAULT_MAX_RETURNED_IDS,
+        roots: Sequence[str] = DEFAULT_ROOTS,
     ) -> None:
         """Create the service.
 
@@ -99,8 +103,10 @@ class IngestV2Service:
             privacy: Privacy validator; a default-policy one when omitted.
             data_quality: Sink for ``sequence_conflict`` records; optional.
             max_returned_ids: Cap on each echoed id list (FR-INGEST-009).
+            roots: Project root markers for the rollups of changed days.
         """
         self._session = session
+        self._roots = roots
         self._privacy = privacy or PrivacyValidator()
         self._data_quality = data_quality or DataQualityService(session)
         self._engine = RevisionEngine(session, self._data_quality)
@@ -180,6 +186,17 @@ class IngestV2Service:
         } | self._engine.touched_logical_requests
         for provider, logical_request_id in sorted(touched):
             await self._logical_requests.recompute(provider, logical_request_id)
+
+        # New events reach the rollups when the cost worker prices them. One that
+        # was merged or corrected may be priced already, and is not seen again.
+        if self._engine.changed_days:
+            await self._session.flush()
+            await refresh_rollups_for_days(
+                self._session,
+                self._session.get_bind().dialect.name,
+                self._engine.changed_days,
+                self._roots,
+            )
 
         received_at = datetime.now(UTC)
         if batch_source_id is not None:

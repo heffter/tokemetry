@@ -106,7 +106,7 @@ disabled tool histogram) use the same shape.
 `GET /api/v2/schemas/usage-event` serves the JSON Schema (2020-12) generated from
 the same `UsageEventV2` model the endpoint validates against, so the published
 schema can never drift from enforcement (FR-INGEST-012). The FastAPI OpenAPI
-document (`/openapi.json`, `/docs`) describes the v2 paths, response models, and
+document (`/openapi.json`) describes the v2 paths, response models, and
 the version-negotiation notes (FR-INGEST-011); client libraries are generated
 from it in Task 65.
 

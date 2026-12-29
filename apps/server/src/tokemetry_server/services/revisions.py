@@ -45,7 +45,7 @@ from __future__ import annotations
 import enum
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -293,6 +293,25 @@ def row_fingerprint(row: dict[str, Any]) -> str:
 _MERGE_METADATA = frozenset({"source_ids"})
 
 
+#: What the cost and the billing mode of an event are computed from.
+_PRICED_COLUMNS = (
+    "native_model",
+    "service_tier",
+    "machine",
+    "source_id",
+    "ts_started",
+    "event_kind",
+    "finality",
+    "observed_cost",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_short_tokens",
+    "cache_write_long_tokens",
+    "reasoning_tokens",
+)
+
+
 def _row_from_orm(obj: models.UsageEventV2) -> dict[str, Any]:
     """Read every mapped column of an active row into a plain dict."""
     return {
@@ -316,6 +335,12 @@ def _jsonable_row(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _utc_day(value: datetime) -> date:
+    """The UTC calendar day of a stored timestamp (SQLite drops the zone)."""
+    aware = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    return aware.astimezone(UTC).date()
+
+
 class RevisionEngine:
     """Applies :func:`resolve` to the ``usage_events_v2`` ledger."""
 
@@ -332,6 +357,7 @@ class RevisionEngine:
         self._session = session
         self._dq = data_quality
         self._touched: set[tuple[str, str]] = set()
+        self._changed_days: set[date] = set()
 
     @property
     def touched_logical_requests(self) -> frozenset[tuple[str, str]]:
@@ -342,6 +368,15 @@ class RevisionEngine:
         and the new grouping must reflect it.
         """
         return frozenset(self._touched)
+
+    @property
+    def changed_days(self) -> frozenset[date]:
+        """UTC days whose existing rows a write changed, both before and after it.
+
+        Their rollups are stale even when the event is already priced, so no
+        cost sweep would come by. New rows are not included.
+        """
+        return frozenset(self._changed_days)
 
     async def apply(
         self,
@@ -411,8 +446,14 @@ class RevisionEngine:
                 self._session.add(models.UsageEventV2(**row))
             else:
                 self._touch(event.provider, existing_obj.logical_request_id)
+                self._changed_days.add(_utc_day(existing_obj.ts_started))
+                before = _row_from_orm(existing_obj)
                 for key, value in row.items():
                     setattr(existing_obj, key, value)
+                await self._drop_outdated_cost(
+                    before, existing_obj, event.billable_units is not None
+                )
+                self._changed_days.add(_utc_day(existing_obj.ts_started))
             self._touch(event.provider, event.logical_request_id)
             # Replace the event's non-token billable units atomically. Skip the
             # delete for a fresh event with no units (the common case).
@@ -499,8 +540,14 @@ class RevisionEngine:
         if archive_reason is not None:
             self._archive(existing_obj, archive_reason, actor, reason_text)
         self._touch(event.provider, existing_obj.logical_request_id)
+        self._changed_days.add(_utc_day(existing_obj.ts_started))
+        stored = _row_from_orm(existing_obj)
         for key, value in merged.items():
             setattr(existing_obj, key, value)
+        await self._drop_outdated_cost(
+            stored, existing_obj, primary_changed and event.billable_units is not None
+        )
+        self._changed_days.add(_utc_day(existing_obj.ts_started))
         existing_obj.source_ids = sources
         self._touch(event.provider, existing_obj.logical_request_id)
         if primary_changed:
@@ -516,6 +563,31 @@ class RevisionEngine:
             )
         )
         return {int(source_id): str(kind) for source_id, kind in result.all()}
+
+    async def _drop_outdated_cost(
+        self, before: dict[str, Any], after: models.UsageEventV2, units_changed: bool
+    ) -> None:
+        """Let the cost worker price a changed event again.
+
+        It looks only for events without an active cost, so one that was priced
+        before its final count arrived, or before the machine with the
+        subscription reported it, would keep that cost. The rows of earlier
+        pricing versions go too: reverting to one would bring the cost of a
+        state back that no longer exists. That state itself is archived in
+        ``usage_event_revisions``.
+        """
+        now = _row_from_orm(after)
+        if not units_changed and all(
+            _fingerprint_default(before[key]) == _fingerprint_default(now[key])
+            for key in _PRICED_COLUMNS
+        ):
+            return
+        await self._session.execute(
+            delete(models.ComputedCost).where(
+                models.ComputedCost.provider == after.provider,
+                models.ComputedCost.event_id == after.event_id,
+            )
+        )
 
     def _touch(self, provider: str, logical_request_id: str | None) -> None:
         """Remember a logical request whose attempts a write may have changed."""

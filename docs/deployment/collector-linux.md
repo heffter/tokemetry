@@ -2,26 +2,26 @@
 
 Run one collector per Linux machine that uses Claude Code. It tails the local
 transcripts under `~/.claude`, polls the subscription limit windows, and
-uploads to the server over WireGuard. It runs as a **systemd user service** so
+uploads to the server over the LAN or WireGuard. It runs as a **systemd user service** so
 it starts at login and survives crashes.
 
 ## Quick install (one command)
 
 From a clone of the repository, one command installs uv and the collector,
-writes the config, runs a dry-run check, and registers the systemd user
+writes the config, checks the connection, and registers the systemd user
 service:
 
 ```bash
 deploy/collector/install.sh \
   --server-url http://10.10.0.1:8787 \
-  --token tkm_your_token \
   --machine-name my-laptop
 ```
 
-- Omit `--token` to install and scaffold a placeholder config without starting
-  the service; edit `~/.config/tokemetry/collector.toml`, then re-run to finish.
-  Re-running never overwrites an edited config, and it upgrades an existing
-  install.
+- It asks for the token (or takes it from `TOKEMETRY_TOKEN`), and asks the
+  server whether it accepts it before it registers anything.
+- Re-running upgrades an existing install, restarts it, and changes only the
+  settings you pass.
+- `--uninstall` removes it and keeps the config and the queue.
 - Add `--no-service` to install and configure only (no systemd unit).
 - `install.sh --help` shows all options.
 
@@ -29,41 +29,27 @@ The installer also runs `loginctl enable-linger` so the service keeps running
 when you are logged out (it prints a `sudo` hint if that needs privileges). The
 rest of this page is the manual, step-by-step path.
 
-## 1. Install uv and the collector
+## 1. Install without a service
 
 ```bash
-# uv (Python toolchain); skip if already installed.
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# Install the collector (Python 3.12+). From a clone:
-uv tool install ./apps/collector
-# or straight from git:
-uv tool install "tokemetry-collector @ git+https://github.com/heffter/tokemetry.git#subdirectory=apps/collector"
+deploy/collector/install.sh --server-url http://10.10.0.1:8787 --no-service
+export PATH="$HOME/.local/share/tokemetry/collector/bin:$PATH"   # for the commands below
 ```
 
-This puts `tokemetry-collector` at `~/.local/bin/tokemetry-collector`. Confirm
-it is on your `PATH`:
+It installs the library versions of this repository's lock file, which are
+checked for known security holes. `pip`, `pipx` and `uv tool` would not.
 
-```bash
-which tokemetry-collector
-```
+## 2. Check the config
 
-## 2. Write the config
+`~/.config/tokemetry/collector.toml` holds:
 
-```bash
-mkdir -p ~/.config/tokemetry
-cp deploy/collector.example.toml ~/.config/tokemetry/collector.toml
-chmod 600 ~/.config/tokemetry/collector.toml
-```
-
-Edit `~/.config/tokemetry/collector.toml`:
-
-- `server_url` — the server's WireGuard address, e.g. `http://10.10.0.1:8787`.
-- `api_token` — a token minted in the dashboard (Settings), or the bootstrap
-  token for the first run.
+- `server_url` — the server's address as this machine reaches it.
+- `api_token` — this machine's own token, made in the dashboard (Settings, kind
+  "Collector"). Do not use the administrator token: a stolen laptop would hold
+  the key to everything.
 - `machine_name` — a stable name for this machine in the dashboard.
 
-The file holds a bearer token; keep it `chmod 600` and never commit it.
+The file holds a token; keep it `chmod 600` and never commit it.
 
 ## 3. Verify before running as a service
 
@@ -82,7 +68,6 @@ Open the dashboard; this machine should now appear with usage.
 ```bash
 mkdir -p ~/.config/systemd/user
 cp deploy/collector/systemd/tokemetry-collector.service ~/.config/systemd/user/
-# Edit ExecStart if your install path differs from ~/.local/bin.
 systemctl --user daemon-reload
 systemctl --user enable --now tokemetry-collector
 

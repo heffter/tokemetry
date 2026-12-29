@@ -28,7 +28,7 @@ Lifecycle = Literal["active", "deprecated", "retired", "unknown"]
 
 @router.get("/providers", response_model=list[ProviderOut])
 async def list_providers(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[ProviderOut]:
     """Return every registered and observed provider, ordered by id."""
@@ -54,7 +54,7 @@ async def list_providers(
 async def list_models(
     provider: str | None = Query(default=None),
     lifecycle: Lifecycle | None = Query(default=None),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[ModelOut]:
     """Return model registry rows, optionally filtered by provider/lifecycle."""

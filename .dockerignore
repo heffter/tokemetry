@@ -1,0 +1,21 @@
+# Only what deploy/Dockerfile copies. Everything else stays out of the build
+# context: databases, secrets, and node_modules built for another platform.
+*
+!pyproject.toml
+!uv.lock
+!packages/core
+!packages/clients/python/pyproject.toml
+!apps/server
+!apps/collector/pyproject.toml
+!apps/dashboard
+**/node_modules
+**/dist
+**/__pycache__
+**/.venv
+**/.env
+**/.env.*
+**/*.db
+**/*.db-*
+**/*.sqlite3
+apps/server/tests
+packages/core/tests

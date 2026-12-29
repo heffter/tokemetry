@@ -63,6 +63,8 @@ mypy strict, trivy (no HIGH/CRITICAL), shellcheck for shell scripts.
 
 - [Server](docs/deployment/server.md) — Docker Compose on a VPS behind
   WireGuard (app + Postgres + nightly backup), or the native systemd unit.
+- [Synology NAS](docs/deployment/synology.md) — one container on the NAS, for
+  the computers on the LAN.
 - Collector — install and run as a service, step by step per platform:
   [Windows](docs/deployment/collector-windows.md),
   [Linux](docs/deployment/collector-linux.md),

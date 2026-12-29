@@ -2,25 +2,25 @@
 
 Run one collector per Mac that uses Claude Code. It tails the local transcripts
 under `~/.claude`, polls the subscription limit windows, and uploads to the
-server over WireGuard. It runs as a **launchd agent** so it starts at login and
+server over the LAN or WireGuard. It runs as a **launchd agent** so it starts at login and
 restarts on crash.
 
 ## Quick install (one command)
 
 From a clone of the repository, one command installs uv and the collector,
-writes the config, runs a dry-run check, and loads the launchd agent:
+writes the config, checks the connection, and loads the launchd agent:
 
 ```bash
 deploy/collector/install.sh \
   --server-url http://10.10.0.1:8787 \
-  --token tkm_your_token \
   --machine-name my-mac
 ```
 
-- Omit `--token` to install and scaffold a placeholder config without starting
-  the agent; edit `~/.config/tokemetry/collector.toml`, then re-run to finish.
-  Re-running never overwrites an edited config, and it upgrades an existing
-  install.
+- It asks for the token (or takes it from `TOKEMETRY_TOKEN`), and asks the
+  server whether it accepts it before it registers anything.
+- Re-running upgrades an existing install, restarts it, and changes only the
+  settings you pass.
+- `--uninstall` removes it and keeps the config and the queue.
 - Add `--no-service` to install and configure only (no launchd agent).
 - `install.sh --help` shows all options.
 
@@ -28,38 +28,27 @@ If your transcripts live under a protected location, you may still need to grant
 Full Disk Access (see step 5). The rest of this page is the manual,
 step-by-step path.
 
-## 1. Install uv and the collector
+## 1. Install without a service
 
 ```bash
-# uv (Python toolchain); skip if already installed.
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# Install the collector (Python 3.12+). From a clone:
-uv tool install ./apps/collector
-# or straight from git:
-uv tool install "tokemetry-collector @ git+https://github.com/heffter/tokemetry.git#subdirectory=apps/collector"
+deploy/collector/install.sh --server-url http://10.10.0.1:8787 --no-service
+export PATH="$HOME/.local/share/tokemetry/collector/bin:$PATH"   # for the commands below
 ```
 
-This puts `tokemetry-collector` at `~/.local/bin/tokemetry-collector`. Confirm:
+It installs the library versions of this repository's lock file, which are
+checked for known security holes. `pip`, `pipx` and `uv tool` would not.
 
-```bash
-which tokemetry-collector
-```
+## 2. Check the config
 
-## 2. Write the config
+`~/.config/tokemetry/collector.toml` holds:
 
-```bash
-mkdir -p ~/.config/tokemetry
-cp deploy/collector.example.toml ~/.config/tokemetry/collector.toml
-chmod 600 ~/.config/tokemetry/collector.toml
-```
-
-Edit `~/.config/tokemetry/collector.toml`:
-
-- `server_url` — the server's WireGuard address, e.g. `http://10.10.0.1:8787`.
-- `api_token` — a token minted in the dashboard (Settings), or the bootstrap
-  token for the first run.
+- `server_url` — the server's address as this machine reaches it.
+- `api_token` — this machine's own token, made in the dashboard (Settings, kind
+  "Collector"). Do not use the administrator token: a stolen laptop would hold
+  the key to everything.
 - `machine_name` — a stable name for this machine in the dashboard.
+
+The file holds a token; keep it `chmod 600` and never commit it.
 
 ## 3. Verify before running as a service
 
@@ -104,6 +93,10 @@ launchctl list | grep tokemetry
 - **`Operation not permitted` reading `~/.claude`.** Grant the terminal (or the
   collector binary) Full Disk Access under System Settings > Privacy &
   Security if your transcripts live under a protected location.
+- **`limits for anthropic unavailable: no OAuth token`.** Claude Code keeps its
+  sign-in in the macOS keychain, where the collector does not look. Usage is
+  uploaded all the same; limits belong to the account, so another machine on the
+  same account can report them.
 - **No data in the dashboard.** Confirm `server_url` is reachable over
   WireGuard and `api_token` is valid.
 - **Agent not starting at login.** Re-check the `ProgramArguments` paths in the

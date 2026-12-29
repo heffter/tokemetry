@@ -64,13 +64,16 @@ describe('ApiClient', () => {
       );
     const client = new ApiClient('t', '', fetchFn as unknown as typeof fetch);
 
-    const created = await client.createToken('x');
+    const created = await client.createToken('x', ['ingest:events']);
 
     expect(created.token).toBe('tkm_new');
     const [url, init] = fetchFn.mock.calls[0];
     expect(url).toBe('/api/v1/tokens');
     expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body)).toEqual({ label: 'x' });
+    expect(JSON.parse(init.body)).toEqual({
+      label: 'x',
+      scopes: ['ingest:events'],
+    });
   });
 
   it('returns undefined for 204 responses', async () => {

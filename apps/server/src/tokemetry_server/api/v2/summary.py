@@ -36,7 +36,7 @@ _DEFAULT_DAYS = 90
 @router.get("/live-overview", response_model=LiveOverviewResponse)
 async def live_overview_endpoint(
     filters: QueryFilters = Depends(query_filters),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> LiveOverviewResponse:
     """Return the filtered, provider-neutral live overview."""
@@ -72,7 +72,7 @@ async def cache_savings_endpoint(
     date_from: date | None = Query(default=None, alias="from"),
     date_to: date | None = Query(default=None, alias="to"),
     filters: QueryFilters = Depends(query_filters),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> CacheSavingsResponse:
     """Return the authoritative USD saved by cache reads over the range."""

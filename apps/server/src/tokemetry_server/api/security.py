@@ -20,6 +20,15 @@ SECURE_HEADERS: dict[str, str] = {
     "Cross-Origin-Opener-Policy": "same-origin",
 }
 
+#: Everything the dashboard loads comes from its own server, so injected markup
+#: could neither run a script nor send the token elsewhere. Chart tooltips carry
+#: style attributes.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+    "font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
 #: HSTS value used when ``enable_hsts`` is set (two years, include subdomains).
 HSTS_VALUE = "max-age=63072000; includeSubDomains"
 

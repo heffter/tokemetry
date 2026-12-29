@@ -13,16 +13,18 @@ import asyncio
 import contextlib
 import math
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
@@ -30,7 +32,10 @@ from starlette.types import Scope
 from tokemetry_core.models import UsageEvent
 
 from tokemetry_server.api import alerts, ingest, pricing, query, stream, tokens, v2
+from tokemetry_server.api.auth import is_known_token
+from tokemetry_server.api.body_limit import BodyLimitMiddleware
 from tokemetry_server.api.security import (
+    CONTENT_SECURITY_POLICY,
     HSTS_VALUE,
     SECURE_HEADERS,
     is_api_path,
@@ -41,6 +46,7 @@ from tokemetry_server.api.security import (
 from tokemetry_server.config import Settings, get_settings
 from tokemetry_server.db.migrate import upgrade_to_head
 from tokemetry_server.db.session import create_engine, create_session_factory
+from tokemetry_server.ops.sqlite_backup import run_due_backup, sqlite_path
 from tokemetry_server.providers import build_registry
 from tokemetry_server.services.alerting.engine import AlertEngine
 from tokemetry_server.services.alerting.notifiers import build_notifiers
@@ -55,6 +61,7 @@ from tokemetry_server.services.registries import seed_default_providers
 from tokemetry_server.services.registry_backfill import RegistryBackfill
 from tokemetry_server.services.retention import resolve_retention_policy
 from tokemetry_server.services.retention_worker import run_retention_sweep
+from tokemetry_server.services.sources import SourceRevokedError
 
 #: Type of the per-event cost function stored on app state.
 CostFn = Callable[[UsageEvent], "Decimal | None"]
@@ -117,9 +124,36 @@ async def _alert_loop(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            from loguru import logger
-
             logger.warning("alert evaluation failed: {}", exc)
+
+
+#: Events priced per transaction. A SQLite database has one writer at a time, so
+#: a long transaction would make uploads and sign-ins wait, on slow hardware
+#: longer than they are willing to.
+_COST_COMMIT_EVERY = 50
+#: Seconds between two of those transactions. SQLite does not queue its writers:
+#: one that waits looks again every 0.1 s and would find the next transaction.
+_COST_PAUSE_SECONDS = 0.25
+
+
+async def sweep_costs_in_chunks(
+    session_factory: async_sessionmaker[AsyncSession],
+    batch_size: int,
+    billing_mode_overrides: Mapping[str, str],
+    roots: Sequence[str],
+) -> int:
+    """Price up to ``batch_size`` events in short transactions; return the count."""
+    priced = 0
+    while priced < batch_size:
+        limit = min(_COST_COMMIT_EVERY, batch_size - priced)
+        async with session_factory() as session:
+            count = await sweep_uncosted_costs(session, limit, billing_mode_overrides, roots)
+            await session.commit()
+        priced += count
+        if count < limit:
+            break
+        await asyncio.sleep(_COST_PAUSE_SECONDS)
+    return priced
 
 
 async def _cost_loop(
@@ -127,19 +161,18 @@ async def _cost_loop(
     interval: float,
     batch_size: int,
     billing_mode_overrides: Mapping[str, str],
+    roots: Sequence[str],
 ) -> None:
     """Periodically price uncosted events out of the ingest path (FR-COST-009)."""
     while True:
         await asyncio.sleep(interval)
         try:
-            async with session_factory() as session:
-                await sweep_uncosted_costs(session, batch_size, billing_mode_overrides)
-                await session.commit()
+            await sweep_costs_in_chunks(
+                session_factory, batch_size, billing_mode_overrides, roots
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            from loguru import logger
-
             logger.warning("cost worker sweep failed: {}", exc)
 
 
@@ -166,9 +199,31 @@ async def _retention_loop(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            from loguru import logger
-
             logger.warning("retention sweep failed: {}", exc)
+
+
+#: How often the backup loop looks whether a backup is due.
+_BACKUP_CHECK_SECONDS = 900.0
+
+
+async def _backup_loop(source: Path, directory: Path, settings: Settings) -> None:
+    """Take a copy of a SQLite database whenever one is due."""
+    interval = timedelta(hours=settings.backup_interval_hours)
+    while True:
+        try:
+            created = await asyncio.to_thread(
+                run_due_backup,
+                source,
+                directory,
+                interval,
+                settings.backup_keep,
+                datetime.now(UTC),
+            )
+            if created is not None:
+                logger.info("database backup written: {}", created)
+        except Exception as exc:
+            logger.error("database backup failed: {}", exc)
+        await asyncio.sleep(_BACKUP_CHECK_SECONDS)
 
 
 def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) -> FastAPI:
@@ -232,6 +287,7 @@ def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) 
         # Live count of open WebSocket connections per token, for the per-token
         # connection cap (NFR-SEC-003).
         app.state.ws_connections = {}
+        app.state.channel_lock = asyncio.Lock()
 
         alert_task: asyncio.Task[None] | None = None
         if resolved.alerts_enabled:
@@ -246,8 +302,21 @@ def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) 
                     resolved.cost_worker_interval_seconds,
                     resolved.cost_worker_batch_size,
                     resolved.billing_mode_override_map,
+                    resolved.project_root_markers,
                 )
             )
+        backup_task: asyncio.Task[None] | None = None
+        if resolved.backup_dir is not None:
+            database = sqlite_path(resolved.database_url)
+            if database is None:
+                logger.warning(
+                    "TOKEMETRY_BACKUP_DIR only covers a SQLite file; no backups are "
+                    "taken here (see deploy/backup.sh for Postgres)"
+                )
+            else:
+                backup_task = asyncio.create_task(
+                    _backup_loop(database, resolved.backup_dir, resolved)
+                )
         retention_task: asyncio.Task[None] | None = None
         if resolved.retention_worker_enabled:
             retention_task = asyncio.create_task(
@@ -261,6 +330,10 @@ def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) 
         try:
             yield
         finally:
+            if backup_task is not None:
+                backup_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await backup_task
             if retention_task is not None:
                 retention_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -292,7 +365,14 @@ def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) 
             "token, and every response carries an `X-Request-ID`."
         ),
         lifespan=lifespan,
+        docs_url="/docs" if resolved.api_docs_enabled else None,
+        redoc_url="/redoc" if resolved.api_docs_enabled else None,
     )
+
+    @app.exception_handler(SourceRevokedError)
+    async def _revoked_source(_: Request, exc: Exception) -> JSONResponse:
+        """A revoked source is told so; nothing of its batch is stored."""
+        return JSONResponse({"detail": f"source {exc} is revoked"}, status_code=403)
 
     # Restrictive CORS: no cross-origin access unless an allowlist is set. The
     # dashboard is served same-origin, so the default grants nothing (NFR-SEC-007).
@@ -338,7 +418,24 @@ def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) 
                     headers={"Retry-After": str(max(1, math.ceil(retry_after)))},
                 )
 
+        # A body is read before the endpoint checks the token. Do not take one
+        # from a caller without any.
+        if (
+            is_api_path(path)
+            and request.method in ("POST", "PUT", "PATCH")
+            and not await is_known_token(
+                request.app, request.headers.get("Authorization", "")
+            )
+        ):
+            return JSONResponse(
+                {"detail": "Not authenticated"},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
         response = await call_next(request)
+        if not (resolved.api_docs_enabled and path in ("/docs", "/redoc")):
+            response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         for header, value in SECURE_HEADERS.items():
             response.headers.setdefault(header, value)
         if resolved.enable_hsts:
@@ -359,6 +456,9 @@ def create_app(settings: Settings | None = None, cost_fn: CostFn | None = None) 
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         return response
+
+    # Outermost, so that nothing reads more of a body than allowed.
+    app.add_middleware(BodyLimitMiddleware, max_bytes=resolved.max_request_bytes)
 
     app.include_router(ingest.router)
     app.include_router(query.router)

@@ -13,7 +13,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class SourceConfig(BaseModel):
@@ -27,7 +27,8 @@ class SourceConfig(BaseModel):
 class CollectorConfig(BaseModel):
     """Top-level collector configuration."""
 
-    model_config = ConfigDict(extra="forbid")
+    # An error message must not quote the input: it can be the token.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     server_url: str = Field(min_length=1)
     api_token: str = Field(min_length=1)
@@ -42,6 +43,19 @@ class CollectorConfig(BaseModel):
     sources: dict[str, SourceConfig] = Field(default_factory=dict)
     limits: dict[str, SourceConfig] = Field(default_factory=dict)
 
+    @field_validator("api_token")
+    @classmethod
+    def _plain_token(cls, value: str) -> str:
+        """Drop what pasting brings along, and refuse what cannot be a header.
+
+        An HTTP library puts a malformed header into its error message, and with
+        it the token into the log.
+        """
+        token = value.strip()
+        if not token or not (token.isascii() and token.isprintable()) or " " in token:
+            raise ValueError("api_token contains characters that no token has")
+        return token
+
     def enabled_sources(self) -> list[str]:
         """Names of enabled usage sources."""
         return [name for name, cfg in self.sources.items() if cfg.enabled]
@@ -54,9 +68,15 @@ class CollectorConfig(BaseModel):
 def load_config(path: Path) -> CollectorConfig:
     """Load and validate collector configuration from a TOML file.
 
+    A relative ``state_db_path`` is taken from the directory of the file. The
+    working directory differs per service manager (``/`` under launchd, the
+    Windows directory under Task Scheduler) and is often not writable.
+
     Raises:
         FileNotFoundError: If ``path`` does not exist.
         ValueError: If the TOML is malformed or fails validation.
     """
     raw: dict[str, Any] = tomllib.loads(path.read_text(encoding="utf-8"))
-    return CollectorConfig.model_validate(raw)
+    config = CollectorConfig.model_validate(raw)
+    config.state_db_path = path.resolve().parent / config.state_db_path.expanduser()
+    return config

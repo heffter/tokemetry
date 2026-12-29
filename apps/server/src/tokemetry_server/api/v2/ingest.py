@@ -18,9 +18,9 @@ from query traffic (FR-INGEST-015).
 
 from __future__ import annotations
 
-import gzip
 import json
 import math
+import zlib
 from collections.abc import Awaitable, Callable
 from typing import Any, NoReturn
 
@@ -37,7 +37,12 @@ from tokemetry_core.usage_v2 import (
     usage_event_json_schema,
 )
 
-from tokemetry_server.api.auth import Principal, require_scopes
+from tokemetry_server.api.auth import (
+    Principal,
+    require_allowed_report,
+    require_allowed_source,
+    require_scopes,
+)
 from tokemetry_server.api.deps import get_session
 from tokemetry_server.api.v2.schemas import (
     IngestEventsResponse,
@@ -94,10 +99,14 @@ async def _load_body(request: Request, max_bytes: int) -> dict[str, Any]:
     """Read, gunzip if needed, size-check, and parse the JSON request body."""
     raw = await request.body()
     if "gzip" in request.headers.get("Content-Encoding", "").lower():
+        # Unpack no further than the limit: a few KB can hold gigabytes.
+        unpacker = zlib.decompressobj(wbits=zlib.MAX_WBITS | 16)
         try:
-            raw = gzip.decompress(raw)
-        except (OSError, EOFError) as exc:
+            raw = unpacker.decompress(raw, max_bytes + 1)
+        except zlib.error as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid gzip body") from exc
+        if len(raw) <= max_bytes and (not unpacker.eof or unpacker.unused_data):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid gzip body")
     if len(raw) > max_bytes:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE,
@@ -105,7 +114,7 @@ async def _load_body(request: Request, max_bytes: int) -> dict[str, Any]:
         )
     try:
         data = json.loads(raw)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid JSON body") from exc
     if not isinstance(data, dict):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "body must be a JSON object")
@@ -216,6 +225,8 @@ def _check_source_allowlist(
             status.HTTP_403_FORBIDDEN,
             {"errors": [item.model_dump() for item in denied], "request_id": request_id},
         )
+    for _, event in events:
+        require_allowed_report(principal, event.source, event.machine)
 
 
 def _feed_label(events: list[UsageEventV2]) -> str:
@@ -242,7 +253,7 @@ async def _publish(request: Request, message: dict[str, object]) -> None:
 @router.post("/ingest/events", response_model=IngestEventsResponse)
 async def ingest_events(
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(ingest_rate_guard(INGEST_EVENTS)),
 ) -> IngestEventsResponse:
     """Validate and persist a batch of v2 usage events."""
@@ -271,6 +282,7 @@ async def ingest_events(
         session,
         privacy=_privacy_validator(settings),
         data_quality=DataQualityService(session, settings.data_quality_dedup_window_seconds),
+        roots=settings.project_root_markers,
     )
     try:
         result = await service.ingest(
@@ -448,7 +460,7 @@ def _validate_batch(
 @router.post("/ingest/limits", response_model=MetaIngestResponse)
 async def ingest_limits(
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(ingest_rate_guard(INGEST_LIMITS)),
 ) -> MetaIngestResponse:
     """Append a batch of provider-neutral limit snapshots (append-only)."""
@@ -461,6 +473,11 @@ async def ingest_limits(
     )
     if errors:
         _raise_validation(errors, request_id)
+    for item in snapshots:
+        if item.source is not None:
+            require_allowed_report(principal, item.source, item.machine)
+        else:
+            require_allowed_source(principal, (item.machine or "",))
 
     service = MetaIngestV2Service(session, request.app.state.dialect_name)
     batch_id, accepted = await service.ingest_limits(
@@ -476,7 +493,7 @@ async def ingest_limits(
 @router.post("/ingest/aggregates", response_model=MetaIngestResponse)
 async def ingest_aggregates(
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(ingest_rate_guard(INGEST_AGGREGATES)),
 ) -> MetaIngestResponse:
     """Upsert a batch of historical daily aggregate imports."""
@@ -489,6 +506,9 @@ async def ingest_aggregates(
     )
     if errors:
         _raise_validation(errors, request_id)
+    for item in aggregates:
+        # An aggregate names no source, only the computer it is about.
+        require_allowed_source(principal, (item.machine or "",))
 
     service = MetaIngestV2Service(session, request.app.state.dialect_name)
     batch_id, accepted = await service.ingest_aggregates(

@@ -4,12 +4,15 @@
     logon and keeps running.
 
 .DESCRIPTION
+    An alternative to install.ps1, which needs no Scheduled Task. Registering a
+    task needs an elevated PowerShell on many machines ("Access is denied").
+
     Creates a task that launches the installed tokemetry-collector against a
     config file. Run in a PowerShell session as the user who runs Claude Code
     (the collector reads that user's %USERPROFILE%\.claude).
 
 .PARAMETER CollectorPath
-    Full path to the tokemetry-collector executable (e.g. from pipx/uv).
+    Full path to the tokemetry-collector executable.
 
 .PARAMETER ConfigPath
     Full path to the collector TOML configuration file.
@@ -27,10 +30,13 @@ $ErrorActionPreference = 'Stop'
 $taskName = 'tokemetry-collector'
 
 $action = New-ScheduledTaskAction -Execute $CollectorPath -Argument "--config `"$ConfigPath`""
-$trigger = New-ScheduledTaskTrigger -AtLogOn
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+# Without these a task is ended after three days, and when a laptop is unplugged.
 $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
-    -StartWhenAvailable -DontStopOnIdleEnd
-$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
+    -StartWhenAvailable -DontStopOnIdleEnd -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+    -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
 
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger `
     -Settings $settings -Principal $principal -Force

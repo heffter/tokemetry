@@ -1,7 +1,7 @@
 # Query API
 
 All endpoints require a bearer token (see [ingest.md](ingest.md)). The full
-OpenAPI schema is at `/docs` and `/openapi.json`.
+OpenAPI schema is at `/openapi.json`.
 
 ## Summary and limits
 
@@ -50,7 +50,8 @@ endpoint -- the API exposes everything the dashboard shows.
 
 ## Live stream
 
-- `WS /api/v1/stream?token=<token>` -- authenticated WebSocket; emits a JSON
+- `WS /api/v1/stream` -- authenticated WebSocket: send `{"token": "<token>"}`
+  first (or an Authorization header) and wait for `{"type": "ready"}`; emits a JSON
   message per accepted ingest batch (`{"type": "events"|"limits", "machine",
   "accepted"}`). Best-effort live view; slow clients are dropped rather than
   blocking ingest.

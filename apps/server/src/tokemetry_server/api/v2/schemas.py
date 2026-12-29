@@ -150,12 +150,16 @@ class SourceOut(BaseModel):
 
 
 class SourceUpdateRequest(BaseModel):
-    """Mutable source fields (label and billing mode); event identity is fixed."""
+    """Mutable source fields; event identity is fixed.
+
+    ``revoked: false`` undoes ``POST /sources/{id}/revoke``.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     token_label: str | None = None
     billing_mode: str | None = None
+    revoked: bool | None = None
 
 
 class RepriceRequest(BaseModel):

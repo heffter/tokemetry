@@ -14,7 +14,7 @@ aggregate always reflects the current stored rows.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -62,8 +62,22 @@ async def refresh_rollups_for_days(
     dialect_name: str,
     days: Iterable[date],
     roots: Sequence[str] = DEFAULT_ROOTS,
+    *,
+    settled: bool = False,
 ) -> int:
-    """Recompute and upsert rollups for each given day; return rows written.
+    """Recompute the derived rollups of each given day; return rows written.
+
+    The day is replaced, not only upserted. Costing settles an event's billing
+    mode, and a merge or correction can change its machine, project, source or
+    day: the event then moves to another group, and the group it left must go,
+    or its usage counts twice. Imported (bootstrap) rows have no events to be
+    computed from and are never touched.
+
+    Once retention has deleted a day's raw events its rollups are the only
+    record, and nothing here replaces them. A late event for such a day gets a
+    row only from the cost worker (``settled``), when its billing mode and so its
+    group is final, and only if that group has none yet; otherwise it stays out
+    of the totals.
 
     Args:
         session: Active session (caller owns the transaction).
@@ -71,10 +85,24 @@ async def refresh_rollups_for_days(
         days: Days to recompute (typically the days touched by a batch,
             correction, or reprice).
         roots: Project root markers driving directory-to-project grouping.
+        settled: Whether the events that caused this were just priced.
     """
+    purged = await _purged_days(session)
     written = 0
-    for day in days:
+    for day in sorted(set(days)):
+        if day in purged and not settled:
+            continue
         rows = await _aggregate_day(session, day, roots)
+        if day in purged:
+            kept = await _derived_grains(session, day)
+            rows = [row for row in rows if _grain(row) not in kept]
+        else:
+            await session.execute(
+                delete(models.DailyRollup).where(
+                    models.DailyRollup.provenance == DERIVED,
+                    models.DailyRollup.day == day,
+                )
+            )
         if rows:
             stmt = daily_rollups_upsert(dialect_name, models.DailyRollup.__table__, rows)
             await session.execute(stmt)
@@ -82,19 +110,48 @@ async def refresh_rollups_for_days(
     return written
 
 
+#: Columns that identify a derived rollup row within its day.
+_GRAIN_KEYS = (
+    "provider", "model", "machine", "project", "source", "environment", "billing_mode",
+)
+
+
+def _grain(row: Mapping[str, object]) -> tuple[object, ...]:
+    """The identity of a rollup row within its day."""
+    return tuple(row[key] for key in _GRAIN_KEYS)
+
+
+async def _derived_grains(session: AsyncSession, day: date) -> set[tuple[object, ...]]:
+    """The grains that already have a derived rollup on ``day``."""
+    columns = [getattr(models.DailyRollup, key) for key in _GRAIN_KEYS]
+    result = await session.execute(
+        select(*columns).where(
+            models.DailyRollup.day == day, models.DailyRollup.provenance == DERIVED
+        )
+    )
+    return {tuple(record) for record in result.all()}
+
+
+async def _purged_days(session: AsyncSession) -> frozenset[date]:
+    """The days whose raw events retention has deleted."""
+    return frozenset((await session.execute(select(models.PurgedDay.day))).scalars())
+
+
 async def rebuild_all_rollups(
     session: AsyncSession,
     dialect_name: str,
     roots: Sequence[str] = DEFAULT_ROOTS,
 ) -> int:
-    """Delete every derived rollup and rebuild it from events.
+    """Delete the derived rollups and rebuild them from events.
 
-    Required after the project-grouping rule changes: rows keyed by the old
-    (raw) project would otherwise linger alongside the newly grouped rows. A
-    plain per-day upsert cannot remove them because the project key differs.
+    Required after the project-grouping rule changes. Days whose raw events were
+    purged by retention keep their rollups; see :func:`refresh_rollups_for_days`.
     """
     await session.execute(
-        delete(models.DailyRollup).where(models.DailyRollup.provenance == DERIVED)
+        delete(models.DailyRollup).where(
+            models.DailyRollup.provenance == DERIVED,
+            models.DailyRollup.day.not_in(select(models.PurgedDay.day)),
+        )
     )
     days = _event_days(await _span(session))
     return await refresh_rollups_for_days(session, dialect_name, days, roots)

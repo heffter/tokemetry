@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+#
+# Try a server image the way deploy/synology/docker-compose.yml runs it: as an
+# ordinary user, with a read-only system and no capabilities. Checks the API,
+# the dashboard, sign-in, an upload, the backup, and that data survives a
+# restart. Uses throwaway volumes and removes them.
+#
+# Usage: deploy/smoke-test-image.sh IMAGE [PORT]
+
+set -euo pipefail
+
+IMAGE="${1:?usage: smoke-test-image.sh IMAGE [PORT]}"
+PORT="${2:-18787}"
+NAME="tokemetry-smoke-$$"
+BASE="http://127.0.0.1:${PORT}"
+TOKEN="tkm_smoke_test"
+OWNER="1026:100"
+
+cleanup() {
+    docker rm -f "${NAME}" >/dev/null 2>&1 || true
+    docker volume rm "${NAME}-data" "${NAME}-backups" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+fail() {
+    printf 'FAIL: %s\n' "$*" >&2
+    docker logs --tail 40 "${NAME}" >&2 || true
+    exit 1
+}
+
+wait_healthy() {
+    local state=""
+    for _ in $(seq 1 90); do
+        state="$(docker inspect -f '{{.State.Health.Status}}' "${NAME}")"
+        [[ "${state}" != healthy ]] || return 0
+        sleep 1
+    done
+    fail "not healthy after 90 s (${state})"
+}
+
+api() { curl -fsS -H "Authorization: Bearer ${TOKEN}" "$@"; }
+
+# nocopy: Docker otherwise gives an empty volume the owner it has in the image.
+docker run --rm --user 0:0 --entrypoint chown \
+    -v "${NAME}-data:/data:nocopy" -v "${NAME}-backups:/backups:nocopy" \
+    "${IMAGE}" "${OWNER}" /data /backups
+
+docker run -d --name "${NAME}" --user "${OWNER}" --read-only --tmpfs /tmp \
+    --cap-drop ALL --security-opt no-new-privileges:true \
+    --memory 768m --pids-limit 200 \
+    --health-interval 2s \
+    -e TOKEMETRY_API_BOOTSTRAP_TOKEN="${TOKEN}" -e TOKEMETRY_BACKUP_DIR=/backups \
+    -p "127.0.0.1:${PORT}:8787" \
+    -v "${NAME}-data:/data:nocopy" -v "${NAME}-backups:/backups:nocopy" \
+    "${IMAGE}" >/dev/null
+
+wait_healthy
+page="$(curl -fsS "${BASE}/")"
+[[ "${page}" == *'<div id="app"'* ]] || fail "the dashboard is not served"
+[[ "$(curl -s -w '\n%{http_code}' "${BASE}/api/v1/machines" | tail -n 1)" == 401 ]] ||
+    fail "the API answers without a token"
+
+api -H 'Content-Type: application/json' "${BASE}/api/v1/ingest/events" -d '{
+  "machine": {"name": "smoke", "platform": "Linux", "collector_version": "0"},
+  "events": [{"event_id": "smoke:1", "provider": "anthropic",
+    "native_model": "claude-sonnet-4-5", "ts": "2026-01-02T03:04:05+00:00",
+    "input_tokens": 10, "output_tokens": 5}]}' >/dev/null || fail "an upload is refused"
+
+[[ -n "$(docker exec "${NAME}" sh -c 'ls /backups/tokemetry-*.db')" ]] || fail "no backup was written"
+
+# Without a token nothing of a body is taken, and no token ends up in the log.
+head -c 20000000 /dev/zero | curl -s -X POST -T - \
+    -H 'Transfer-Encoding: chunked' "${BASE}/api/v1/ingest/events" >/dev/null || true
+code="$(curl -s -w '\n%{http_code}' -X POST -d '{}' "${BASE}/api/v1/ingest/events" | tail -n 1)"
+[[ "${code}" == 401 ]] || fail "a body without a token got ${code}"
+logs="$(docker logs "${NAME}" 2>&1)"
+[[ "${logs}" != *"${TOKEN}"* ]] || fail "the token is in the log"
+
+docker restart "${NAME}" >/dev/null
+sleep 3
+wait_healthy
+machines="$(api "${BASE}/api/v1/machines")"
+[[ "${machines}" == *'"smoke"'* ]] || fail "the data did not survive a restart"
+
+printf 'OK: %s\n' "${IMAGE}"

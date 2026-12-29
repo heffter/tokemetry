@@ -135,7 +135,8 @@ class AnthropicOAuthLimitsSource(LimitsSource):
                 },
             )
         except httpx.HTTPError as exc:
-            raise LimitsUnavailableError(f"request failed: {exc}") from exc
+            # Only the kind of error: its text can contain the token.
+            raise LimitsUnavailableError(f"request failed: {type(exc).__name__}") from None
 
         if not response.is_success:
             raise LimitsUnavailableError(f"HTTP {response.status_code}")

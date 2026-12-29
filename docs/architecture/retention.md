@@ -66,7 +66,9 @@ deleted rows never reappear, so no rescanning is needed (FR-RET-002).
   daily rollups are verified to exist and match that day's event token sums
   (FR-RET-004, FR-ROLLUP-010). A mismatch aborts that day and records a
   `retention_rollup_mismatch` data-quality event; the day is retried on the next
-  sweep once the rollups are corrected.
+  sweep once the rollups are corrected. A purged day is recorded in
+  `purged_days`: its rollups are then the only record, so later events, repricing
+  and `rebuild-rollups` leave them alone.
 - **Referential integrity**: an event's `computed_costs` and `billable_units`
   rows are deleted before the event (FR-RET-003).
 - **Superseded snapshots** (7 days) and **administrative corrections**

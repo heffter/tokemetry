@@ -13,11 +13,18 @@ The payloads below are shaped like the reports observed live on 2026-12-11.
 
 from __future__ import annotations
 
+import asyncio
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
+from tokemetry_server.app import sweep_costs_in_chunks
+from tokemetry_server.config import Settings
+from tokemetry_server.db import models
+from tokemetry_server.db.session import create_engine, create_session_factory
 
 _EVENT_ID = "req_011Chv6q5GAJgd6YyAmEAwKi"
 _LOGICAL_ID = "lr_01JF8W3Q2K9V7N4M6P5R8T0Y2Z"
@@ -301,3 +308,90 @@ def test_logical_request_left_empty_by_a_merge_is_removed(
     kept = client.get(f"/api/v2/requests/anthropic/{_LOGICAL_ID}", headers=auth).json()
     assert kept["request"]["attempt_count"] == 1
     assert _only_attempt(client, auth)["sources"] == sorted(["sdk-app", _GATEWAY_NAME])
+
+
+def _price_everything(settings: Settings, modes: dict[str, str] | None = None) -> None:
+    """Run the cost worker once, as the server does between two reports."""
+
+    async def run() -> None:
+        engine = create_engine(settings)
+        try:
+            await sweep_costs_in_chunks(create_session_factory(engine), 100, modes or {}, ())
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("gateway_ts", ["2026-12-11T10:00:00Z", "2026-12-10T23:59:59Z"])
+@pytest.mark.parametrize("order", _ORDERS)
+def test_a_merge_of_a_priced_event_counts_its_usage_once(
+    client: TestClient,
+    auth: dict[str, str],
+    settings: Settings,
+    read_engine: sa.Engine,
+    order: str,
+    gateway_ts: str,
+) -> None:
+    """The merge moves the event to another rollup group, or another day."""
+    reporters = ["gateway", "collector"]
+    for reporter in reporters if order == "gateway_first" else reversed(reporters):
+        if reporter == "gateway":
+            _send_gateway(client, auth, ts_started=gateway_ts)
+        else:
+            _send_collector(client, auth)
+        _price_everything(settings)
+
+    with read_engine.connect() as conn:
+        rollups = conn.execute(sa.text("SELECT day, total_tokens FROM daily_rollups")).all()
+        event = conn.execute(
+            sa.text(
+                "SELECT date(ts_started), input_tokens + output_tokens + cache_read_tokens"
+                " + cache_write_short_tokens FROM usage_events_v2"
+            )
+        ).one()
+    assert [tuple(row) for row in rollups] == [tuple(event)]
+
+
+def test_an_event_that_grows_after_it_was_priced_is_priced_again(
+    client: TestClient, auth: dict[str, str], settings: Settings, read_engine: sa.Engine
+) -> None:
+    """The final token count often comes after the cost worker was there."""
+
+    def costs() -> list[tuple[Any, ...]]:
+        with read_engine.connect() as conn:
+            result = conn.execute(
+                sa.text(
+                    "SELECT billing_mode, coalesce(amount, subscription_equivalent_amount)"
+                    " FROM computed_costs WHERE active ORDER BY event_id"
+                )
+            )
+            return [tuple(row) for row in result]
+
+    with read_engine.begin() as conn:
+        conn.execute(
+            sa.insert(models.RateCard).values(
+                provider="anthropic", native_model="claude-haiku-4-5-20251001",
+                unit_type="output_token", effective_from=date(2026, 1, 1), currency="USD",
+                mode="realtime", unit_price=Decimal("0.01"), source="default", priority=0,
+                override=False, created_at=datetime(2026, 1, 1, tzinfo=UTC),
+            )
+        )
+    small = {"output_tokens": 5, "input_tokens": 0, "cache_read_tokens": 0,
+             "cache_write_short_tokens": 0}
+    _send_collector(client, auth, **small)
+    _price_everything(settings)
+    ((mode, first),) = costs()
+    assert mode == "api_billed"
+
+    _send_collector(client, auth, **small)  # a replay changes nothing
+    assert len(costs()) == 1
+
+    _send_collector(client, auth, **{**small, "output_tokens": 500})
+    _price_everything(settings, {"devbox-01": "subscription"})
+    ((mode, second),) = costs()
+    assert mode == "subscription"
+    assert float(second) == pytest.approx(float(first) * 100)
+    with read_engine.connect() as conn:
+        # Nothing is left that a price revert could bring back.
+        assert conn.execute(sa.text("SELECT count(*) FROM computed_costs")).scalar_one() == 1

@@ -1,0 +1,28 @@
+# Keep dependencies current and free of known holes. Security updates (switched
+# on in the repository settings) come at once; ordinary updates only after a
+# release has been public for a week, because malicious releases are mostly
+# found and withdrawn within days.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      python: { patterns: ['*'], update-types: [minor, patch] }
+  - package-ecosystem: npm
+    directories: [/apps/dashboard, /apps/website]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      npm: { patterns: ['*'], update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ['*'] }

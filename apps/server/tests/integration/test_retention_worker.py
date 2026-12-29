@@ -26,6 +26,10 @@ from tokemetry_server.services.retention_worker import (
     ROLLUP_MISMATCH_KIND,
     run_retention_sweep,
 )
+from tokemetry_server.services.rollups import (
+    rebuild_all_rollups,
+    refresh_rollups_for_days,
+)
 
 _NOW = datetime(2026, 7, 21, 12, 0, 0, tzinfo=UTC)
 
@@ -293,3 +297,30 @@ async def test_indefinite_and_disabled_categories_are_skipped(
     assert "daily_rollups" not in ran
     assert "v1_archive" not in ran
     assert await _count(async_session, models.DailyRollup) == 1
+
+
+async def test_purged_days_are_recorded_whatever_the_policy_says_later(
+    async_session: AsyncSession,
+) -> None:
+    """Rollups of a purged day can never be computed again."""
+    gone, kept = _NOW - timedelta(days=200), _NOW - timedelta(days=199)
+    async_session.add_all([_event("a", gone), _event("b", kept)])
+    await async_session.flush()
+    await refresh_rollups_for_days(async_session, "sqlite", [gone.date(), kept.date()])
+    # The second day fails its verification, so its events stay.
+    await async_session.execute(
+        sa.update(models.DailyRollup)
+        .where(models.DailyRollup.day == kept.date())
+        .values(total_tokens=1)
+    )
+    await run_retention_sweep(async_session, _policy(), _NOW)
+    await async_session.commit()
+
+    days = (await async_session.execute(sa.select(models.PurgedDay.day))).scalars().all()
+    assert list(days) == [gone.date()]
+
+    await rebuild_all_rollups(async_session, "sqlite")
+    totals = await async_session.execute(
+        sa.select(models.DailyRollup.day, models.DailyRollup.total_tokens)
+    )
+    assert {row[0]: row[1] for row in totals} == {gone.date(): 150, kept.date(): 150}

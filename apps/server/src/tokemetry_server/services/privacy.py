@@ -73,6 +73,15 @@ def _looks_like_content(key: object) -> bool:
     return any(token in normalized for token in _CONTENT_KEY_TOKENS)
 
 
+def without_content(extra: Mapping[str, Any]) -> dict[str, Any]:
+    """A copy of ``extra`` without the keys that look like content.
+
+    For v1 reports, whose senders cannot react to a rejection by key.
+    """
+    cleaned = PrivacyValidator()._scan_content_keys(extra, "extra", [])
+    return cast("dict[str, Any]", cleaned)
+
+
 def _json_depth(value: Any) -> int:
     """Maximum container-nesting depth of a JSON-shaped value.
 

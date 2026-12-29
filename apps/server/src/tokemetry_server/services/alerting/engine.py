@@ -290,8 +290,13 @@ class AlertEngine:
             notifier = self._notifiers.get(channel)
             if notifier is None or not notifier.is_configured():
                 continue
-            if await notifier.send(finding.title, finding.body, finding.severity):
-                delivered = True
+            try:
+                sent = await notifier.send(finding.title, finding.body, finding.severity)
+            except Exception as exc:
+                # One finding that a channel cannot carry must not stop the others.
+                logger.warning("channel {} failed: {}", channel, type(exc).__name__)
+                continue
+            delivered = delivered or sent
         if not delivered:
             logger.info("alert '{}' fired but no channel delivered", rule.name)
         return delivered

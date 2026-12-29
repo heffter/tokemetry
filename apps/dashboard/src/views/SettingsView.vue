@@ -24,6 +24,7 @@ import type { PricingRow } from '@/api/types';
 import { formatCost, formatDateTime, modelLabel } from '@/lib/format';
 import { pricedCoverage } from '@/lib/coverage';
 import { tokensUnavailableNote } from '@/lib/errors';
+import { DEFAULT_TOKEN_KIND, scopesFor, TOKEN_KINDS } from '@/lib/tokenKinds';
 import { retentionPolicyLabel, summarizeRetention } from '@/lib/retention';
 
 const theme = ref(storedTheme());
@@ -44,6 +45,7 @@ const newLabel = ref('');
 const minted = ref<CreatedToken | null>(null);
 const priceStatus = ref('');
 const tokenStatus = ref('');
+const newKind = ref(DEFAULT_TOKEN_KIND);
 const { error, run } = useAsync();
 const { clearToken } = useToken();
 
@@ -189,7 +191,10 @@ async function mint(): Promise<void> {
   tokenStatus.value = '';
   if (!newLabel.value.trim()) return;
   try {
-    minted.value = await useClient().createToken(newLabel.value.trim());
+    minted.value = await useClient().createToken(
+      newLabel.value.trim(),
+      scopesFor(newKind.value)
+    );
     newLabel.value = '';
     await load();
   } catch (e) {
@@ -374,14 +379,20 @@ onBeforeUnmount(() => {
       API tokens authenticate everything that talks to this server. Each
       machine's collector sends its token as a Bearer credential on every
       upload, and dashboard or read-only tools use one to query. Mint a separate
-      labelled token per client so you can revoke just that one if it leaks —
-      the token string is shown once, at creation.
+      labelled token per client, with no more rights than it needs, so you can
+      revoke just that one if it leaks — the token string is shown once, at
+      creation.
     </p>
     <div v-if="error" class="muted">{{ error }}</div>
     <div v-if="tokensNote" class="muted">{{ tokensNote }}</div>
     <div v-if="tokenStatus" class="token-error">{{ tokenStatus }}</div>
     <div v-if="!tokensNote" class="mint">
-      <input v-model="newLabel" placeholder="label (e.g. openclaw)" />
+      <input v-model="newLabel" placeholder="label (e.g. laptop)" />
+      <select v-model="newKind" aria-label="What the token may do">
+        <option v-for="k in TOKEN_KINDS" :key="k.id" :value="k.id">
+          {{ k.label }}
+        </option>
+      </select>
       <button @click="mint">Create</button>
     </div>
     <p v-if="minted" class="minted">
@@ -392,6 +403,11 @@ onBeforeUnmount(() => {
       <li v-for="tk in tokens" :key="tk.label">
         <span>{{ tk.label }}</span>
         <span class="muted">{{ tk.revoked ? 'revoked' : 'active' }}</span>
+        <span
+          v-if="!tk.revoked && tk.scopes?.includes('admin:tokens')"
+          class="muted"
+          >administrator</span
+        >
         <button v-if="!tk.revoked" class="link" @click="revoke(tk.label)">
           revoke
         </button>

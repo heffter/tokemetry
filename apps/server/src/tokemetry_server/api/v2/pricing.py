@@ -119,7 +119,7 @@ def _import_response(
 async def reprice_endpoint(
     payload: RepriceRequest,
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(require_scopes(ADMIN_PRICING)),
 ) -> RepriceResponse:
     """Recompute cost for a range under a new pricing version (audited)."""
@@ -137,7 +137,7 @@ async def reprice_endpoint(
 @router.post("/revert", response_model=RepriceResponse)
 async def revert_endpoint(
     payload: RevertRequest,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(require_scopes(ADMIN_PRICING)),
 ) -> RepriceResponse:
     """Re-activate a named prior pricing version for a range (audited)."""
@@ -155,7 +155,7 @@ async def import_endpoint(
     payload: ImportRequest,
     request: Request,
     dry_run: bool = True,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(require_scopes(ADMIN_PRICING)),
 ) -> ImportResponse:
     """Diff (``dry_run=true``) or apply a LiteLLM + curated rate-card import.
@@ -199,7 +199,7 @@ async def list_rate_cards_endpoint(
     native_model: str | None = Query(default=None),
     unit_type: str | None = Query(default=None),
     active_on: date | None = Query(default=None),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_any_scope(QUERY_READ, PRICING_READ)),
 ) -> list[RateCardOut]:
     """List rate cards, filterable by grain and active-on date."""
@@ -210,7 +210,7 @@ async def list_rate_cards_endpoint(
 @router.post("", response_model=RateCardMutationResponse, status_code=status.HTTP_201_CREATED)
 async def create_rate_card_endpoint(
     payload: RateCardCreateRequest,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(require_scopes(ADMIN_PRICING)),
 ) -> RateCardMutationResponse:
     """Create a rate card (manual price or override); rejects date overlaps."""
@@ -244,7 +244,7 @@ async def create_rate_card_endpoint(
 async def close_rate_card_endpoint(
     rate_card_id: int,
     payload: RateCardCloseRequest,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(require_scopes(ADMIN_PRICING)),
 ) -> RateCardCloseResponse:
     """Close a rate card by setting its effective_to date (audited)."""
@@ -259,7 +259,7 @@ async def close_rate_card_endpoint(
 
 @router.get("/reports/unpriced", response_model=list[UnpricedReportRow])
 async def unpriced_report_endpoint(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[UnpricedReportRow]:
     """Aggregate active events that are unpriced or partially priced (US-010)."""
@@ -276,7 +276,7 @@ async def unpriced_report_endpoint(
 
 @router.get("/reports/unknown-models", response_model=list[UnknownModelReportRow])
 async def unknown_models_report_endpoint(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[UnknownModelReportRow]:
     """List unknown-model observations recorded at ingest (US-010)."""

@@ -9,6 +9,9 @@
 .claude/settings.local.json
 .claude/worktrees/
 local-collector.toml
+deploy/synology/tokemetry.env
+deploy/synology/data/
+deploy/synology/backups/
 tmp_inspect/
 
 # Python

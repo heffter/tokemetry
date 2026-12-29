@@ -75,7 +75,7 @@ async def list_sources(
     request: Request,
     source_type: str | None = Query(default=None, alias="type"),
     stale: bool | None = Query(default=None),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[SourceOut]:
     """List sources with health, filterable by type and staleness."""
@@ -103,10 +103,10 @@ async def update_source(
     source_id: int,
     payload: SourceUpdateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(ADMIN_TOKENS)),
 ) -> SourceOut:
-    """Mutate a source's label and billing mode (event identity unchanged)."""
+    """Mutate a source's label, billing mode or revocation (identity unchanged)."""
     source = await session.get(models.Source, source_id)
     if source is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown source")
@@ -119,6 +119,8 @@ async def update_source(
                 f"billing_mode must be one of {sorted(BILLING_MODES)}",
             )
         source.billing_mode = payload.billing_mode
+    if payload.revoked is not None:
+        source.revoked = payload.revoked
 
     settings: Settings = request.app.state.settings
     health = _health_service(settings, session).health(source)
@@ -129,7 +131,7 @@ async def update_source(
 async def revoke_source(
     source_id: int,
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(ADMIN_TOKENS)),
 ) -> SourceOut:
     """Revoke a source; its history is retained (FR-SOURCE-012)."""

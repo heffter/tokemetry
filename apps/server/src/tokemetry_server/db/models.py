@@ -728,6 +728,17 @@ class AppSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class PurgedDay(Base):
+    """A UTC day whose raw events retention has deleted (Task 80).
+
+    Its rollups are the only record of the day and are never recomputed.
+    """
+
+    __tablename__ = "purged_days"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+
+
 class RetentionStatus(Base):
     """Per-category retention worker status (FR-RET-005, Task 70.2).
 

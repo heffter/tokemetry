@@ -145,7 +145,8 @@ class ZaiCodingLimitsSource(LimitsSource):
                 },
             )
         except httpx.HTTPError as exc:
-            raise LimitsUnavailableError(f"request failed: {exc}") from exc
+            # Only the kind of error: its text can contain the token.
+            raise LimitsUnavailableError(f"request failed: {type(exc).__name__}") from None
 
         if response.status_code in (401, 403):
             raise LimitsUnavailableError(f"auth rejected (HTTP {response.status_code})")

@@ -14,6 +14,25 @@ dependencies = [
   "tokemetry-client",
 ]
 
+[tool.uv]
+# Take no release that is younger than a week: malicious ones are mostly found
+# and withdrawn within days. For an urgent security fix, name the package in
+# exclude-newer-package.
+exclude-newer = "7 days"
+# What builds our own packages, on every computer that installs a collector. uv
+# would otherwise take the newest release. Keep in step with the group "build",
+# which puts them into uv.lock, where they are checked for known holes.
+build-constraint-dependencies = [
+  "hatchling==1.33.0",
+  "packaging==26.2",
+  "pathspec==1.1.1",
+  "pluggy==1.6.0",
+  "tomlkit==0.15.3",
+  "trove-classifiers==2026.9.21.13",
+]
+# The first version that understands a relative date there.
+required-version = ">=0.9.17"
+
 [tool.uv.workspace]
 members = ["apps/server", "apps/collector", "packages/core", "packages/clients/python"]
 
@@ -24,6 +43,7 @@ tokemetry-collector = { workspace = true }
 tokemetry-client = { workspace = true }
 
 [dependency-groups]
+build = ["hatchling==1.33.0"]
 dev = [
   "ruff>=0.9",
   "mypy>=1.14",

@@ -47,7 +47,7 @@ async def delete_data(
     payload: DeletionRequest,
     request: Request,
     dry_run: bool = True,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     principal: Principal = Depends(require_scopes(ADMIN_RETENTION)),
 ) -> DeletionResponse:
     """Preview (``dry_run=true``) or execute a targeted deletion.

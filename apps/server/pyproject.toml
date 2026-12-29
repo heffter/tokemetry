@@ -6,7 +6,8 @@ description = "tokemetry central server: ingest, query API, engines, alerting"
 requires-python = ">=3.12"
 dependencies = [
   "tokemetry-core",
-  "fastapi>=0.115",
+  # 0.121 introduced Depends(scope=...), which get_session relies on.
+  "fastapi>=0.121",
   "uvicorn[standard]>=0.34",
   "sqlalchemy>=2.0",
   "alembic>=1.14",

@@ -2,7 +2,7 @@
 
 Read-only endpoints exposing the provider and model registries. All endpoints
 require a bearer token (see [ingest.md](ingest.md)). The full OpenAPI schema is
-at `/docs` and `/openapi.json`.
+at `/openapi.json`.
 
 ## Providers
 

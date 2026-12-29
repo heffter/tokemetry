@@ -58,7 +58,7 @@ async def usage_endpoint(
     sort: str | None = Query(default=None),
     output_format: str = Query(default="json", alias="format"),
     filters: QueryFilters = Depends(query_filters),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> UsageResponse | StreamingResponse:
     """Grouped final-attempt usage over a bounded range with warnings."""

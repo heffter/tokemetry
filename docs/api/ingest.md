@@ -1,7 +1,8 @@
 # Ingest API
 
 Collectors push data to three idempotent, authenticated endpoints. The
-OpenAPI schema is served at `/docs` (Swagger UI) and `/openapi.json`.
+OpenAPI schema is served at `/openapi.json`
+(and as Swagger UI at `/docs` with `TOKEMETRY_API_DOCS_ENABLED=true`).
 
 ## Authentication
 

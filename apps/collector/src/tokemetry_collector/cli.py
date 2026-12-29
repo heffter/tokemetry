@@ -6,6 +6,8 @@ Modes:
   scheduled task, and for verifying setup).
 - ``--dry-run``: parse and report what would be uploaded without changing
   state or contacting the server.
+- ``--check``: ask the server whether it is reachable and accepts the token,
+  and exit 1 with the reason if not. Uploads nothing.
 - ``--bootstrap``: run the one-time historical import (idempotent).
 """
 
@@ -46,6 +48,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Parse and report without changing state or uploading.",
     )
     parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Check the connection and the token, upload nothing, and exit.",
+    )
+    parser.add_argument(
         "--bootstrap",
         action="store_true",
         help="Run the one-time historical import before collecting.",
@@ -70,10 +77,30 @@ def _make_collector(
     return collector, state, uploader
 
 
+def _check(config: CollectorConfig) -> int:
+    """Report whether the configured server would accept uploads."""
+    uploader = Uploader(config.server_url, config.api_token)
+    try:
+        problem = uploader.check()
+    finally:
+        uploader.close()
+    if problem is not None:
+        logger.error("check failed: {}", problem)
+        return 1
+    logger.info("check ok: {} accepts uploads from {}", config.server_url, config.machine_name)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point for the collector console script."""
     args = _build_parser().parse_args(argv)
-    config = load_config(args.config)
+    try:
+        config = load_config(args.config)
+    except (OSError, ValueError) as exc:
+        logger.error("cannot use {}: {}", args.config, exc)
+        return 2
+    if args.check:
+        return _check(config)
     collector, state, uploader = _make_collector(config, args.dry_run)
 
     try:

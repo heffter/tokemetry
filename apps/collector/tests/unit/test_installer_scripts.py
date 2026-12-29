@@ -7,6 +7,8 @@ separate files, so guard them here: if the example's placeholder token changes,
 or the package/subdirectory moves, an installer would silently misbehave.
 """
 
+import re
+import tomllib
 from pathlib import Path
 
 _ROOT = Path(__file__).parents[4]
@@ -37,6 +39,16 @@ def test_installers_key_readiness_on_the_placeholder() -> None:
         )
 
 
+def test_installers_use_the_locked_versions_and_the_uv_of_the_image() -> None:
+    image = (_DEPLOY / "Dockerfile").read_text(encoding="utf-8")
+    for script in (_INSTALL_SH, _INSTALL_PS1):
+        text = script.read_text(encoding="utf-8")
+        assert "uv sync --quiet --frozen" in text
+        pinned = re.search(r"""^(?:readonly UV_VERSION|\$UvVersion) ?= ?['"]([\d.]+)""", text, re.M)
+        assert pinned is not None
+        assert f"astral-sh/uv:{pinned[1]}@sha256:" in image
+
+
 def test_installers_reference_the_example_config() -> None:
     for script in (_INSTALL_SH, _INSTALL_PS1):
         assert "collector.example.toml" in script.read_text(encoding="utf-8")
@@ -44,6 +56,16 @@ def test_installers_reference_the_example_config() -> None:
 
 def test_installers_share_one_git_source_spec() -> None:
     # Both platforms must install the same package from the same subdirectory.
-    spec = "git+https://github.com/heffter/tokemetry.git#subdirectory=apps/collector"
+    spec = "'https://github.com/heffter/tokemetry.git'"
     for script in (_INSTALL_SH, _INSTALL_PS1):
-        assert spec in script.read_text(encoding="utf-8")
+        assert spec in script.read_text(encoding="utf-8").replace('"', "'")
+
+
+def test_the_build_tools_are_locked_and_pinned() -> None:
+    """They run on every computer that installs a collector."""
+    config = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pins = set(config["tool"]["uv"]["build-constraint-dependencies"])
+    assert set(config["dependency-groups"]["build"]) <= pins
+    lock = tomllib.loads((_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    locked = {f"{package['name']}=={package.get('version')}" for package in lock["package"]}
+    assert pins <= locked

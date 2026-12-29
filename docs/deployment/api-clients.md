@@ -11,9 +11,12 @@ Create a dedicated token per client so it can be revoked independently:
 curl -s -X POST http://<WG_ADDRESS>:8787/api/v1/tokens \
   -H "Authorization: Bearer <bootstrap-or-admin-token>" \
   -H "Content-Type: application/json" \
-  -d '{"label": "openclaw"}'
+  -d '{"label": "openclaw", "scopes": ["query:read"]}'
 # => {"label":"openclaw","token":"tkm_...","created_at":"..."}
 ```
+
+Name the scopes the client needs; `query:read` reads everything and changes
+nothing. Without `scopes` a token can only upload, like a collector's.
 
 The plaintext token is returned once. Store it in the client's config. You
 can also mint and revoke tokens from the dashboard Settings view.
@@ -27,7 +30,7 @@ curl -s http://<WG_ADDRESS>:8787/api/v1/summary/now \
   -H "Authorization: Bearer tkm_..."
 ```
 
-Useful read endpoints (full list at `/docs`):
+Useful read endpoints (full list in `/openapi.json`):
 
 - `GET /api/v1/summary/now` — gauges, burn rate, prediction, today.
 - `GET /api/v1/usage?group_by=day|model|machine|project|session&from&to`
@@ -48,10 +51,12 @@ Revoked tokens are rejected immediately.
 Clients that want push updates can open the WebSocket:
 
 ```
-ws://<WG_ADDRESS>:8787/api/v1/stream?token=tkm_...
+ws://<WG_ADDRESS>:8787/api/v1/stream
 ```
 
-It emits one JSON message per accepted ingest batch
+Send `{"token": "tkm_..."}` as the first message (or an Authorization header
+with the handshake) and wait for `{"type": "ready"}`. The address takes no token:
+addresses end up in logs. The stream then emits one JSON message per accepted ingest batch
 (`{"type": "events"|"limits", "machine", "accepted"}`).
 
 ## Provider-neutral v2 read API

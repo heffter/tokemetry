@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import abc
 import asyncio
+import base64
 import smtplib
+import ssl
 from email.message import EmailMessage
 
 import httpx
@@ -22,6 +24,17 @@ from tokemetry_server.config import Settings
 
 # ntfy priority per severity: max for critical, high for warning, default else.
 _NTFY_PRIORITY = {"critical": "5", "warning": "4", "info": "3"}
+
+
+def _header_text(text: str) -> str:
+    """Text for an HTTP header: RFC 2047 where it is not plain ASCII.
+
+    Titles carry names that clients uploaded.
+    """
+    line = " ".join(text.split())
+    if line.isascii() and line.isprintable():
+        return line
+    return f"=?utf-8?B?{base64.b64encode(line.encode('utf-8', 'replace')).decode()}?="
 
 
 class Notifier(abc.ABC):
@@ -63,7 +76,7 @@ class NtfyNotifier(Notifier):
             return False
         url = f"{self._settings.ntfy_url.rstrip('/')}/{self._settings.ntfy_topic}"
         headers = {
-            "Title": title,
+            "Title": _header_text(title),
             "Priority": _NTFY_PRIORITY.get(severity, "3"),
         }
         if self._settings.dashboard_url:
@@ -106,7 +119,8 @@ class TelegramNotifier(Notifier):
             response = await self._client.post(url, json=payload)
             return response.is_success
         except httpx.HTTPError as exc:
-            logger.warning("telegram send failed: {}", exc)
+            # Not the message: the address in it contains the bot token.
+            logger.warning("telegram send failed: {}", type(exc).__name__)
             return False
 
 
@@ -134,14 +148,15 @@ class SmtpNotifier(Notifier):
         """Blocking SMTP send."""
         s = self._settings
         message = EmailMessage()
-        message["Subject"] = title
+        message["Subject"] = " ".join(title.split())
         message["From"] = s.smtp_from or ""
         message["To"] = s.smtp_to or ""
         message.set_content(body)
         try:
             with smtplib.SMTP(s.smtp_host or "", s.smtp_port, timeout=15) as server:
                 if s.smtp_use_tls:
-                    server.starttls()
+                    # Without a context the certificate would not be checked.
+                    server.starttls(context=ssl.create_default_context())
                 if s.smtp_user and s.smtp_password:
                     server.login(s.smtp_user, s.smtp_password)
                 server.send_message(message)

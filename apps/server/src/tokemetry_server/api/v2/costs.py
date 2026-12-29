@@ -66,7 +66,7 @@ async def costs_endpoint(
     sort: str | None = Query(default=None),
     output_format: str = Query(default="json", alias="format"),
     filters: QueryFilters = Depends(query_filters),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> CostResponse | StreamingResponse:
     """Grouped costs with dual metrics, status split, and pricing version."""
@@ -117,7 +117,7 @@ async def reconciliation_endpoint(
     end: datetime = Query(alias="to"),
     group_by: str = Query(default="provider"),
     filters: QueryFilters = Depends(query_filters),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> ReconciliationResponse:
     """Observed-versus-computed cost drift by provider, optionally by day."""

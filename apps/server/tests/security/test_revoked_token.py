@@ -47,7 +47,9 @@ def test_revoked_token_refused_at_ws_connect(
     client.delete("/api/v1/tokens/ws-connect-revoke", headers=auth)
     with (
         pytest.raises(WebSocketDisconnect),
-        client.websocket_connect(f"/api/v1/stream?token={token}"),
+        client.websocket_connect(
+            "/api/v1/stream", headers={"Authorization": f"Bearer {token}"}
+        ),
     ):
         pass
 
@@ -66,9 +68,12 @@ def test_revoked_token_disconnected_in_flight(tmp_path: Path) -> None:
         token = _mint(client, auth, "ws-inflight")
         with (
             pytest.raises(WebSocketDisconnect),
-            client.websocket_connect(f"/api/v1/stream?token={token}") as ws,
+            client.websocket_connect(
+                "/api/v1/stream", headers={"Authorization": f"Bearer {token}"}
+            ) as ws,
         ):
             # Revoke after the connection is established; the server's periodic
             # re-auth then closes it, so the next receive raises.
+            assert ws.receive_json() == {"type": "ready"}
             client.delete("/api/v1/tokens/ws-inflight", headers=auth)
             ws.receive_json()

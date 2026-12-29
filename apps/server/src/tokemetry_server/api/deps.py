@@ -20,7 +20,12 @@ from tokemetry_server.services.registries import (
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
-    """Yield a request-scoped session, committing on success."""
+    """Yield a session for one request, committing on success.
+
+    Depend on it with ``scope="function"``: it then ends before the response is
+    sent. By default FastAPI ends it afterwards, and a commit that fails would
+    come after the client was told 200 -- a collector drops its batch on that.
+    """
     factory = request.app.state.session_factory
     async with factory() as session:
         try:
@@ -33,7 +38,7 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 def get_ingest_service(
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
 ) -> IngestService:
     """Provide an :class:`IngestService` bound to the request session."""
     settings = request.app.state.settings

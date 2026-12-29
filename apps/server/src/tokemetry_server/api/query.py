@@ -41,7 +41,7 @@ from tokemetry_server.api.schemas_query import (
 )
 from tokemetry_server.config import Settings, get_settings
 from tokemetry_server.db import models
-from tokemetry_server.scopes import QUERY_READ
+from tokemetry_server.scopes import ADMIN_PRICING, QUERY_READ
 from tokemetry_server.services import (
     analytics,
     insights,
@@ -110,7 +110,7 @@ def _limit_out(
 
 @router.get("/summary/now", response_model=SummaryNow)
 async def summary_now(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> SummaryNow:
     """Return the dashboard front-page summary."""
@@ -156,7 +156,7 @@ async def summary_now(
 
 @router.get("/summary/overview", response_model=OverviewOut)
 async def summary_overview(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> OverviewOut:
     """Return all-time token/cost totals and the activity span."""
@@ -178,7 +178,7 @@ async def summary_overview(
 
 @router.get("/limits/current", response_model=list[LimitOut])
 async def limits_current(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[LimitOut]:
     """Return the latest snapshot for each limit window."""
@@ -192,7 +192,7 @@ async def limits_current(
 async def limits_history(
     window_kind: str = Query(..., min_length=1),
     hours: int = Query(24, ge=1, le=720),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[LimitOut]:
     """Return a window's utilization history over the last ``hours``."""
@@ -206,7 +206,7 @@ async def limits_history(
 @router.get("/blocks", response_model=list[BlockOut])
 async def blocks(
     hours: int = Query(120, ge=5, le=2400),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[BlockOut]:
     """Return reconstructed 5-hour usage blocks over the last ``hours``."""
@@ -234,7 +234,7 @@ async def usage(
     machine: str | None = None,
     model: str | None = None,
     project: str | None = None,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> UsageResponse:
     """Aggregate usage over a day range grouped by one dimension."""
@@ -253,7 +253,7 @@ async def usage(
 @router.get("/sessions", response_model=list[SessionOut])
 async def sessions(
     limit: int = Query(100, ge=1, le=1000),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[SessionOut]:
@@ -277,7 +277,7 @@ async def sessions(
 @router.get("/sessions/{session_id}", response_model=SessionDetailOut)
 async def session_detail(
     session_id: str,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> SessionDetailOut:
@@ -318,7 +318,7 @@ async def session_detail(
 async def optimization_report(
     date_from: date | None = Query(None, alias="from"),
     date_to: date | None = Query(None, alias="to"),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> ReportOut:
@@ -333,7 +333,7 @@ async def optimization_report_export(
     size: str = Query("compact", pattern="^(compact|full)$"),
     date_from: date | None = Query(None, alias="from"),
     date_to: date | None = Query(None, alias="to"),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> Response:
@@ -366,7 +366,7 @@ async def optimization_report_export(
 
 @router.get("/insights/anomalies", response_model=AnomalyReportOut)
 async def insights_anomalies(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> AnomalyReportOut:
@@ -393,9 +393,9 @@ async def insights_anomalies(
 @router.post("/admin/rebuild-rollups", response_model=RebuildResult)
 async def rebuild_rollups(
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     settings: Settings = Depends(get_settings),
-    _: Principal = Depends(require_scopes(QUERY_READ)),
+    _: Principal = Depends(require_scopes(ADMIN_PRICING)),
 ) -> RebuildResult:
     """Delete derived rollups and rebuild them, re-applying project grouping.
 
@@ -410,7 +410,7 @@ async def rebuild_rollups(
 
 @router.get("/machines", response_model=list[MachineOut])
 async def machines(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[MachineOut]:
     """Return every registered machine with usage totals."""
@@ -433,7 +433,7 @@ async def heatmap(
     date_to: date | None = Query(None, alias="to"),
     machine: str | None = None,
     project: str | None = None,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> HeatmapResponse:
@@ -458,7 +458,7 @@ async def heatmap(
 async def cost(
     date_from: date | None = Query(None, alias="from"),
     date_to: date | None = Query(None, alias="to"),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     settings: Settings = Depends(get_settings),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> CostResponse:
@@ -488,7 +488,7 @@ async def cost(
 
 @router.get("/pricing", response_model=list[PricingOut])
 async def pricing(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[PricingOut]:
     """Return the pricing table."""

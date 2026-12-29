@@ -8,7 +8,9 @@ _MACHINE = {"name": "box-1"}
 
 
 def test_token_lifecycle(client: TestClient, auth: dict[str, str]) -> None:
-    created = client.post("/api/v1/tokens", json={"label": "openclaw"}, headers=auth)
+    created = client.post(
+        "/api/v1/tokens", json={"label": "openclaw", "scopes": ["query:read"]}, headers=auth
+    )
     assert created.status_code == 201
     token = created.json()["token"]
     assert token.startswith("tkm_")
@@ -46,14 +48,19 @@ def test_revoke_unknown_label_404(client: TestClient, auth: dict[str, str]) -> N
 def test_stream_rejects_bad_token(client: TestClient) -> None:
     with (
         pytest.raises(WebSocketDisconnect),
-        client.websocket_connect("/api/v1/stream?token=wrong"),
+        client.websocket_connect(
+            "/api/v1/stream", headers={"Authorization": "Bearer wrong"}
+        ),
     ):
         pass
 
 
 def test_stream_delivers_ingest_event(client: TestClient, auth: dict[str, str]) -> None:
     token = auth["Authorization"].removeprefix("Bearer ")
-    with client.websocket_connect(f"/api/v1/stream?token={token}") as ws:
+    with client.websocket_connect(
+        "/api/v1/stream", headers={"Authorization": f"Bearer {token}"}
+    ) as ws:
+        assert ws.receive_json() == {"type": "ready"}
         client.post(
             "/api/v1/ingest/limits",
             json={

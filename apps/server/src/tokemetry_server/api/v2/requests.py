@@ -53,7 +53,7 @@ async def attempts_endpoint(
     cursor: str | None = Query(default=None),
     output_format: str = Query(default="json", alias="format"),
     filters: QueryFilters = Depends(query_filters),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> AttemptsResponse | StreamingResponse:
     """Keyset-paginated newest-first listing of final attempt events."""
@@ -95,7 +95,7 @@ async def requests_endpoint(
     fallback_only: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
     cursor: str | None = Query(default=None),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> RequestsResponse:
     """Keyset-paginated logical requests with attempt-chain aggregates."""
@@ -120,7 +120,7 @@ async def requests_endpoint(
 async def request_detail_endpoint(
     provider: str,
     logical_request_id: str,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> RequestDetailResponse:
     """The ordered-attempt drilldown for one logical request."""

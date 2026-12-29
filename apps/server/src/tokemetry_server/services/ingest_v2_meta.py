@@ -75,6 +75,8 @@ class MetaIngestV2Service:
                 resolved = await self._resolve_source(
                     sources, snapshot, token_label, source_cache
                 )
+            else:
+                await sources.refuse_revoked(None, snapshot.machine)
             if min_interval_seconds > 0 and await self._flood_limited(
                 resolved, snapshot, last_ts, min_interval_seconds
             ):
@@ -178,6 +180,9 @@ class MetaIngestV2Service:
         source_id: int | None = None,
     ) -> tuple[str, int]:
         """Upsert aggregate rollups; return the batch id and accepted count."""
+        sources = SourceRegistryService(self._session)
+        for machine in {aggregate.machine for aggregate in aggregates}:
+            await sources.refuse_revoked(None, machine)
         rows = _dedupe_rollup_rows([_rollup_row(aggregate) for aggregate in aggregates])
         if rows:
             stmt = daily_rollups_upsert(self._dialect, models.DailyRollup.__table__, rows)

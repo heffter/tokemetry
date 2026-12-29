@@ -40,15 +40,19 @@ existing events keep their `source_id`. An unknown billing mode returns `400`.
 
 ### `POST /api/v2/sources/{id}/revoke`
 
-Marks the source revoked so its future events are refused (when a token
-allowlist enforces it), while **all historical events are retained**
+Marks the source revoked so its future reports are refused with `403`, while **all historical events are retained**
 (FR-SOURCE-012).
+
+A computer's collector appears as several sources, so revoking any of them stops
+everything it reports. `PATCH /api/v2/sources/{id}` with `{"revoked": false}`
+undoes it. A client that means harm can use another name: revoke its token.
 
 ## Tokens
 
 `POST /api/v1/tokens` mints a token, returning the plaintext **once**. The body
-accepts `scopes` (defaulting to the full set for compatibility) and an optional
-`source_allowlist`. Provisioning an ingest-only token for the proxy is a single
+accepts `scopes` (defaulting to those of a collector, `ingest:events` and
+`ingest:limits`) and an optional `source_allowlist`: names of sources, or of
+machines for the reports of collectors. Provisioning an ingest-only token for the proxy is a single
 call:
 
 ```json

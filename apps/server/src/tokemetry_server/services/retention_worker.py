@@ -274,6 +274,9 @@ async def _delete_day_events(session: AsyncSession, day: date) -> int:
         delete(bu).where(tuple_(bu.provider, bu.event_id).in_(in_day))
     )
     await session.execute(delete(e).where(e.ts_started >= start, e.ts_started < end))
+    # From now on the rollups are the only record; see refresh_rollups_for_days.
+    if await session.get(models.PurgedDay, day) is None:
+        session.add(models.PurgedDay(day=day))
     return count
 
 

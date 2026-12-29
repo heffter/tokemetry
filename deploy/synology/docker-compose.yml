@@ -1,0 +1,36 @@
+# tokemetry on a Synology NAS, for the computers on the LAN.
+# Guide: docs/deployment/synology.md
+#
+# One container with a SQLite file, so there is no database server to run and a
+# NAS with little memory is enough. Values you may have to change are marked
+# CHANGE; secrets go into tokemetry.env next to this file.
+
+services:
+  tokemetry:
+    # A fixed version, so that a new one only runs when you decide it.
+    image: ghcr.io/heffter/tokemetry-server:0.1.0
+    container_name: tokemetry
+    restart: unless-stopped
+    # CHANGE: the DSM user and group that own the data and backups folders, as
+    # `id <your DSM user>` prints them. 1026:100 is the first DSM user.
+    user: '1026:100'
+    env_file: tokemetry.env
+    environment:
+      TOKEMETRY_BACKUP_DIR: /backups
+    ports:
+      # CHANGE the first number if port 8787 is taken on the NAS.
+      - '8787:8787'
+    volumes:
+      - ./data:/data
+      - ./backups:/backups
+    # It needs nothing from the system besides its two folders.
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # It uses about 100 MB. Whatever happens, the NAS keeps the rest.
+    mem_limit: 768m
+    pids_limit: 200

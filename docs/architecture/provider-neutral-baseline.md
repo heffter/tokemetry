@@ -450,7 +450,8 @@ Cross-field sanity checks beyond Pydantic bounds, applied per event/snapshot in
   `?token=` **query parameter** (browsers cannot set an Authorization header on
   WS handshakes). Same bootstrap-or-DB-token check (`stream.py:24-40`); failure
   closes the socket with code **1008** (policy violation). **[V1-LOCK]** WS auth
-  mechanism.
+  mechanism. *Changed in Task 80: the token is sent as the first message, because
+  the address ended up in the server log.*
 
 ### 2.4 Query endpoints (`api/query.py`, `services/queries.py`)
 

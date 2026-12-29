@@ -25,7 +25,7 @@ async def list_audit_endpoint(
     action: str | None = Query(default=None),
     actor: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=1000),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(ADMIN_RETENTION)),
 ) -> list[AuditEntryOut]:
     """Return recent audit entries, newest first, with optional filters."""

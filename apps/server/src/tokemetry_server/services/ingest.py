@@ -10,7 +10,7 @@ when absent, ``cost_usd`` is stored as ``NULL`` and filled in later.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +33,7 @@ from tokemetry_server.db.upsert import (
 )
 from tokemetry_server.services.data_quality import DataQualityService
 from tokemetry_server.services.logical_requests import LogicalRequestService
+from tokemetry_server.services.privacy import without_content
 from tokemetry_server.services.registries import (
     ModelRegistryService,
     ProviderRegistryService,
@@ -88,7 +89,7 @@ def _v1_to_v2(event: UsageEvent, machine: str, collector_version: str | None) ->
     column value under ``extra['_v1']`` stays ``"collector"`` to keep the view
     byte-identical.
     """
-    extra = dict(event.extra)
+    extra = without_content(event.extra)
     extra["_v1"] = {
         "git_branch": event.git_branch,
         "client_version": event.client_version,
@@ -184,10 +185,11 @@ class IngestService:
         # reads (including the rollup refresh below) go through the v1-shaped
         # ``usage_events`` compatibility view over ``usage_events_v2`` (subtask
         # 62.10). The keep-max resolution keeps v1 wire behavior identical.
-        await self._mirror_to_v2(deduped, machine)
+        changed_days = await self._mirror_to_v2(deduped, machine)
 
-        # Recompute the touched days' rollups from the now-current events.
-        affected_days = {event.ts.date() for event in deduped}
+        # Recompute the touched days' rollups from the now-current events. A
+        # merge can also have moved a row that another source reported.
+        affected_days = {event.ts.date() for event in deduped} | changed_days
         await refresh_rollups_for_days(
             self._session, self._dialect, affected_days, self._roots
         )
@@ -197,7 +199,9 @@ class IngestService:
             duplicates_merged=len(events) - len(deduped),
         )
 
-    async def _mirror_to_v2(self, events: list[UsageEvent], machine: MachineInfo) -> None:
+    async def _mirror_to_v2(
+        self, events: list[UsageEvent], machine: MachineInfo
+    ) -> frozenset[date]:
         """Project deduped v1 events into ``usage_events_v2`` (keep-max mode).
 
         Every v1 batch is attributed to the derived collector source for its
@@ -209,6 +213,9 @@ class IngestService:
         reported keeps that source's logical request id (OQ-001), so the
         logical requests the engine touched are recomputed to keep listing
         the attempt. Plain v1 rows carry no logical request id and touch none.
+
+        Returns:
+            The days on which rows that existed before were changed.
         """
         engine = RevisionEngine(self._session, self._data_quality)
         source = _collector_source(machine.name, machine.collector_version)
@@ -235,6 +242,7 @@ class IngestService:
                 max_event_ts=latest,
                 error_count=0,
             )
+        return engine.changed_days
 
     async def _apply_registry_policy(self, events: list[UsageEvent]) -> None:
         """Enforce the provider policy and observe models for ``events``.
@@ -290,6 +298,7 @@ class IngestService:
         """Validate and append a batch of limit snapshots."""
         for snapshot in snapshots:
             validate_limit(snapshot)
+        await self._sources.refuse_revoked(None, machine.name)
         await self._touch_machine(machine)
 
         self._session.add_all(
@@ -311,6 +320,7 @@ class IngestService:
         self, machine: MachineInfo, aggregates: list[DailyAggregate]
     ) -> IngestResult:
         """Upsert bootstrap daily aggregates into the rollup table."""
+        await self._sources.refuse_revoked(None, machine.name)
         await self._touch_machine(machine)
         rows = [self._rollup_row(aggregate, machine.name) for aggregate in aggregates]
         stmt = daily_rollups_upsert(self._dialect, models.DailyRollup.__table__, rows)

@@ -54,7 +54,7 @@ async def limits_endpoint(
     provenance: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     cursor: str | None = Query(default=None),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> LimitsResponse:
     """Keyset-paginated limit snapshots over a bounded range."""
@@ -80,7 +80,7 @@ async def limits_forecast_endpoint(
     end: datetime = Query(alias="to"),
     provider: str | None = Query(default=None),
     window_kind: str | None = Query(default=None),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> LimitForecastResponse:
     """Per-stream exhaustion forecasts with confidence over a bounded range."""
@@ -122,7 +122,7 @@ async def data_quality_endpoint(
     resolved: bool | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     cursor: str | None = Query(default=None),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> DataQualityResponse:
     """Keyset-paginated data-quality events filterable by kind/subject/source/state."""
@@ -152,7 +152,7 @@ async def rollups_endpoint(
     limit: int = Query(default=50, ge=1, le=200),
     cursor: str | None = Query(default=None),
     output_format: str = Query(default="json", alias="format"),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> RollupsResponse | StreamingResponse:
     """Keyset-paginated daily_rollups rows over a day range for external tooling."""

@@ -68,12 +68,13 @@ Bearer tokens hold a least-privilege scope set (FR-INGEST-003, D-002/D-015):
 | `ingest:events` | v2 (and v1) event ingest. |
 | `ingest:limits` | limit-snapshot ingest. |
 | `ingest:aggregates` | historical aggregate import. |
-| `query:read` | all read/query endpoints and the WebSocket stream. |
+| `query:read` | all read/query endpoints and the WebSocket stream; changes nothing. |
 | `pricing:read` | the rate cards only (`GET /api/v2/pricing`), not usage. |
 | `admin:tokens` | token and source administration. |
 | `admin:corrections` | final-over-final event corrections. |
-| `admin:pricing` | pricing administration (Task 64). |
+| `admin:pricing` | pricing administration (Task 64), recomputing costs and rollups. |
 | `admin:retention` | retention administration (Task 70). |
+| `admin:alerts` | alert rules, notification channels and tests of them. |
 
 Least-privilege examples:
 

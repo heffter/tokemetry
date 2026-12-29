@@ -70,10 +70,10 @@ def test_create_token_with_scopes(client: TestClient, auth: dict[str, str]) -> N
     assert scoped["scopes"] == [INGEST_EVENTS, QUERY_READ]
 
 
-def test_create_token_default_scopes_are_full(client: TestClient, auth: dict[str, str]) -> None:
+def test_create_token_default_scopes_only_upload(client: TestClient, auth: dict[str, str]) -> None:
     response = client.post("/api/v1/tokens", json={"label": "default"}, headers=auth)
     assert response.status_code == 201
-    assert set(response.json()["scopes"]) == set(ALL_SCOPES)
+    assert response.json()["scopes"] == ["ingest:events", "ingest:limits"]
 
 
 def test_create_token_rejects_unknown_scope(client: TestClient, auth: dict[str, str]) -> None:
