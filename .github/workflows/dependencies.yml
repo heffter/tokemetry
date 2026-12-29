@@ -23,15 +23,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Finds the lock files itself, so that a new one cannot be forgotten.
       - name: Check all lock files against the OSV database
         uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         with:
           scan-args: |-
             scan
             source
-            --lockfile=uv.lock
-            --lockfile=apps/dashboard/package-lock.json
-            --lockfile=apps/website/package-lock.json
+            --recursive
+            ./
 
   new-dependencies:
     if: github.event_name == 'pull_request'
