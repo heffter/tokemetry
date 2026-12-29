@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -1207,11 +1207,11 @@ wheels = [
 
 [[package]]
 name = "types-psutil"
-version = "7.2.2.20260518"
+version = "7.2.2.20261217"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/cb/f1/6901857281d4e8d792492e1495eef6f4f01318a3b6a066486d81000a4511/types_psutil-7.2.2.20260518.tar.gz", hash = "sha256:9f825f631463a5b4d26f19f63aebc9ec25f01140d655026f3ad8a67841f9b331", size = 26660, upload-time = "2026-05-18T06:05:09.389Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/02/d8/40f3e360323377f9d8d5c23fc3b3a616c8055a5c8c742f53c24aa4c9c5a7/types_psutil-7.2.2.20261217.tar.gz", hash = "sha256:750b33c29a19f4932df8de26f583c29220c2b830261a682310dc09520d468697", size = 27909, upload-time = "2026-12-17T07:52:55.572Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cd/eb/f726339668879819599c74c2e1f0cab760912a4159046942bdae2ad37bd6/types_psutil-7.2.2.20260518-py3-none-any.whl", hash = "sha256:6a3d697665754a60d7b5a41d5a2cff12b53f5e0676d77810cd28ba5e14cb4049", size = 32820, upload-time = "2026-05-18T06:05:08.321Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/a0/273d8a6a47287ed7fe5945e3192600b585ba802d6b70824320190d22662d/types_psutil-7.2.2.20261217-py3-none-any.whl", hash = "sha256:395153efd176eecfb0b1e5661e52cb7053f46bcceb22dfe52183c07d99968512", size = 33459, upload-time = "2026-12-17T07:52:54.577Z" },
 ]
 
 [[package]]
