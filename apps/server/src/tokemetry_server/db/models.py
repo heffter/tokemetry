@@ -346,6 +346,8 @@ class Source(Base):
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: Put away by the owner: not shown, until it reports again.
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
     # Health state, updated per batch and evaluated at query time (task 63.2).
     last_successful_ingest: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     recent_error_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -737,6 +739,42 @@ class PurgedDay(Base):
     __tablename__ = "purged_days"
 
     day: Mapped[date] = mapped_column(Date, primary_key=True)
+
+
+class Subscription(Base):
+    """A paid plan of a provider and its period (Task 85).
+
+    ``machines`` limits it to some computers; None covers all. ``detected``
+    entries come from collectors, which name the plan of a sign-in. ``dismissed``
+    keeps a removed entry from being detected again.
+    """
+
+    __tablename__ = "subscriptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    provider: Mapped[str] = mapped_column(String(50), index=True)
+    plan: Mapped[str] = mapped_column(String(100))
+    price_monthly_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date | None] = mapped_column(Date)
+    machines: Mapped[list[str] | None] = mapped_column(JSONType)
+    account: Mapped[str | None] = mapped_column(String(100))
+    detected: Mapped[bool] = mapped_column(Boolean, default=False)
+    dismissed: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PlanSighting(Base):
+    """The plan that a computer's sign-in named last, and when (Task 85)."""
+
+    __tablename__ = "plan_sightings"
+
+    provider: Mapped[str] = mapped_column(String(50), primary_key=True)
+    machine: Mapped[str] = mapped_column(String(200), primary_key=True)
+    #: Fingerprint of the account; empty when the sign-in names none.
+    account: Mapped[str] = mapped_column(String(100), primary_key=True)
+    label: Mapped[str] = mapped_column(String(100))
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class RetentionStatus(Base):

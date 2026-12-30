@@ -9,7 +9,7 @@
 services:
   tokemetry:
     # A fixed version, so that a new one only runs when you decide it.
-    image: ghcr.io/heffter/tokemetry-server:0.2.1
+    image: ghcr.io/heffter/tokemetry-server:0.3.0
     container_name: tokemetry
     restart: unless-stopped
     env_file: tokemetry.env

@@ -270,7 +270,9 @@ const subscriptionValueSub = computed(() => {
   // Older servers have no subscription value; fall back to the cost multiple.
   const multiple = c.subscription_value_multiple ?? c.value_multiple;
   if (multiple !== null) {
-    return `${multiple.toFixed(1)}x vs $${c.subscription_monthly_usd}/mo · last 30d`;
+    return c.subscription_monthly_usd === null
+      ? `${multiple.toFixed(1)}x what was paid · last 30d`
+      : `${multiple.toFixed(1)}x vs $${c.subscription_monthly_usd}/mo · last 30d`;
   }
   return 'equivalent, last 30 days';
 });

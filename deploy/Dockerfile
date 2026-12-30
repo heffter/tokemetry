@@ -57,7 +57,8 @@ ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     TOKEMETRY_STATIC_DIR=/app/static \
-    TOKEMETRY_DATABASE_URL=sqlite+aiosqlite:////data/tokemetry.db
+    TOKEMETRY_DATABASE_URL=sqlite+aiosqlite:////data/tokemetry.db \
+    SQLITE_TMPDIR=/data
 
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \

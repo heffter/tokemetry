@@ -167,6 +167,9 @@ class LimitSnapshot(_FrozenModel):
     limit_amount: float | None = Field(default=None, ge=0.0)
     remaining: float | None = Field(default=None, ge=0.0)
     unit: str | None = None
+    #: What the sign-in calls the plan, and a fingerprint of its account.
+    plan: str | None = None
+    plan_account: str | None = None
     raw: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("ts")

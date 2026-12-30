@@ -43,8 +43,8 @@ limits are not published.
 - `GET /api/v1/heatmap?from&to` -- daily calendar plus a weekday x hour punch
   card.
 - `GET /api/v1/cost?from&to` -- total known cost and, when
-  `TOKEMETRY_SUBSCRIPTION_MONTHLY_USD` is set, the value multiple vs the
-  prorated subscription price.
+  subscriptions are entered, the value multiple vs what was
+  paid for them on these days.
 - `GET /api/v1/pricing` -- the v1 per-MTok pricing table. During the
   provider-neutral migration this shape can also be reconstructed from the v2
   rate cards (`services/pricing_adapter.py`) until Task 67 replaces the UI.

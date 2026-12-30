@@ -147,3 +147,13 @@ def pricing_upsert(dialect_name: str, table: Any, rows: list[dict[str, Any]]) ->
         index_elements=["provider", "model", "effective_date"],
         set_={name: excluded[name] for name in _PRICING_UPDATE_COLUMNS},
     )
+
+
+def setting_upsert(dialect_name: str, table: Any, row: dict[str, Any]) -> DialectInsert:
+    """Build an upsert for one ``app_settings`` row."""
+    stmt = _insert(dialect_name, table).values(row)
+    excluded = stmt.excluded
+    return stmt.on_conflict_do_update(
+        index_elements=["key"],
+        set_={"value": excluded["value"], "updated_at": excluded["updated_at"]},
+    )

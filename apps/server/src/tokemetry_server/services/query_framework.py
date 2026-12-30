@@ -290,6 +290,7 @@ async def _count_stale_sources(session: AsyncSession, stale_before: datetime) ->
     src = models.Source
     stmt = select(func.count()).where(
         src.revoked.is_(False),
+        src.archived.is_(False),
         or_(
             src.last_successful_ingest.is_(None),
             src.last_successful_ingest < stale_before,

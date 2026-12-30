@@ -89,6 +89,25 @@ async function saveEdit(source: SourceV2): Promise<void> {
   }
 }
 
+async function remove(source: SourceV2): Promise<void> {
+  const name = source.token_label || source.name;
+  if (
+    !window.confirm(
+      `Take "${name}" off this list? Its usage stays in all totals, and it comes back when it reports again.`
+    )
+  ) {
+    return;
+  }
+  saveError.value = '';
+  try {
+    await useClient().v2UpdateSource(source.id, { archived: true });
+    sources.value = sources.value.filter((s) => s.id !== source.id);
+  } catch (e) {
+    saveError.value =
+      e instanceof Error ? e.message : 'Failed to remove the source.';
+  }
+}
+
 async function load(): Promise<void> {
   await run(async () => {
     sources.value = await useClient().v2Sources();
@@ -152,7 +171,16 @@ onMounted(() => {
                   </option>
                 </select>
               </template>
-              <template v-else>{{ s.billing_mode }}</template>
+              <template v-else>
+                <span
+                  v-if="
+                    s.type === 'collector' && s.billing_mode === 'api_billed'
+                  "
+                  title="Subscription where a plan covers the usage, otherwise money spent. Setting it to subscription fixes it."
+                  >automatic</span
+                >
+                <template v-else>{{ s.billing_mode }}</template>
+              </template>
             </td>
             <td>
               <span v-if="flagsFor(s).stale" class="badge stale-badge"
@@ -212,7 +240,10 @@ onMounted(() => {
                 <button class="link" @click="saveEdit(s)">save</button>
                 <button class="link muted" @click="cancelEdit">cancel</button>
               </template>
-              <button v-else class="link" @click="startEdit(s)">edit</button>
+              <template v-else>
+                <button class="link" @click="startEdit(s)">edit</button>
+                <button class="link muted" @click="remove(s)">remove</button>
+              </template>
             </td>
           </tr>
         </tbody>
@@ -281,10 +312,10 @@ tr.stale td {
   color: var(--status-warning);
 }
 .actions {
-  display: flex;
-  gap: 0.4rem;
-  align-items: center;
-  flex-wrap: wrap;
+  white-space: nowrap;
+}
+.actions button + button {
+  margin-left: 0.6rem;
 }
 .link {
   font: inherit;

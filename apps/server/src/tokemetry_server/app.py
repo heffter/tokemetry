@@ -69,6 +69,7 @@ from tokemetry_server.services.registry_backfill import RegistryBackfill
 from tokemetry_server.services.retention import resolve_retention_policy
 from tokemetry_server.services.retention_worker import run_retention_sweep
 from tokemetry_server.services.sources import SourceRevokedError
+from tokemetry_server.services.subscriptions import settle_requested
 
 #: Type of the per-event cost function stored on app state.
 CostFn = Callable[[UsageEvent], "Decimal | None"]
@@ -168,6 +169,22 @@ async def sweep_costs_in_chunks(
 _COST_BACKLOG_SECONDS = 1.0
 
 
+async def _book_subscriptions(
+    session_factory: async_sessionmaker[AsyncSession],
+    billing_mode_overrides: Mapping[str, str],
+    roots: Sequence[str],
+) -> None:
+    """Book usage anew after a change of the subscriptions; never stop the pricing."""
+    try:
+        booked = await settle_requested(
+            session_factory, billing_mode_overrides, roots, _COST_PAUSE_SECONDS
+        )
+        if booked:
+            logger.info("subscriptions: {} events are booked otherwise", booked)
+    except Exception as exc:
+        logger.warning("booking of subscriptions failed, trying again: {}", exc)
+
+
 async def _cost_loop(
     session_factory: async_sessionmaker[AsyncSession],
     interval: float,
@@ -192,6 +209,7 @@ async def _cost_loop(
                 settled = True
                 if again:
                     logger.info("billing mode overrides: {} events are priced again", again)
+            await _book_subscriptions(session_factory, billing_mode_overrides, roots)
             priced = await sweep_costs_in_chunks(
                 session_factory, batch_size, billing_mode_overrides, roots
             )

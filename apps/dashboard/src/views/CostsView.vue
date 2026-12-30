@@ -44,6 +44,7 @@ const { loading, error, run, retry } = useAsync();
 const { provider: globalProvider } = useGlobalFilters();
 const byProvider = ref<CostRowV2[]>([]);
 const byDay = ref<CostRowV2[]>([]);
+const byMachine = ref<CostRowV2[]>([]);
 const warnings = ref<QueryWarning[]>([]);
 const reconciliation = ref<ReconciliationRowV2[]>([]);
 const providers = ref<ProviderV2[]>([]);
@@ -150,13 +151,15 @@ async function load(): Promise<void> {
       machine: f.machine,
       project: f.project,
     };
-    const [prov, day, recon] = await Promise.all([
+    const [prov, day, recon, computers] = await Promise.all([
       client.v2Costs({ ...q, groupBy: 'provider' }),
       client.v2Costs({ ...q, groupBy: 'day' }),
       client.v2Reconciliation(q),
+      client.v2Costs({ ...q, groupBy: 'machine' }),
     ]);
     byProvider.value = prov.rows;
     byDay.value = day.rows;
+    byMachine.value = computers.rows;
     warnings.value = prov.warnings;
     reconciliation.value = recon.rows;
   });
@@ -313,6 +316,40 @@ onMounted(() => {
               </tr>
               <tr v-if="providerRows.length === 0">
                 <td colspan="5" class="muted">No cost data in this range.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h3>By computer</h3>
+        <p class="muted small">
+          A computer with a plan should show little or no API spend. If one of
+          yours does, check that a
+          <RouterLink to="/subscriptions">subscription</RouterLink> covers it.
+        </p>
+        <div class="table-scroll">
+          <table class="data">
+            <thead>
+              <tr>
+                <th>Computer</th>
+                <th class="num">API spend</th>
+                <th class="num">Subscription value</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in byMachine" :key="row.key">
+                <td>{{ row.key || 'not named (gateway)' }}</td>
+                <td class="num tabular">
+                  {{ formatCost(row.actual_spend_usd) }}
+                </td>
+                <td class="num tabular">
+                  {{ formatCost(row.subscription_value_usd) }}
+                </td>
+              </tr>
+              <tr v-if="byMachine.length === 0">
+                <td colspan="3" class="muted">No cost data in this range.</td>
               </tr>
             </tbody>
           </table>

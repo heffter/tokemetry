@@ -142,6 +142,7 @@ class SourceRegistryService:
         if ts > _as_naive(existing.last_seen, ts):
             existing.last_seen = ts
         existing.version = source.version
+        existing.archived = False
         if machine is not None and existing.machine is None:
             existing.machine = machine
         if token_label is not None and existing.token_label is None:

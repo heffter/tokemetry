@@ -12,6 +12,8 @@ from __future__ import annotations
 import httpx
 from loguru import logger
 
+from tokemetry_collector.wire import without_plan
+
 #: Batch kind to ingest endpoint path. Limits use the v2 endpoint (Task 76) to
 #: carry the account/organization/source/limit dimensions; the server keeps the
 #: v1 limits endpoint for older collectors.
@@ -109,6 +111,10 @@ class Uploader:
                 "upload of {} batch failed ({}): {}", kind, type(exc).__name__, self._base
             )
             return False
+        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
+            older = without_plan(payload)
+            if older is not None:
+                return self.send(kind, older)
         if response.is_success:
             return True
         logger.warning("upload of {} batch rejected: HTTP {}", kind, response.status_code)

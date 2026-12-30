@@ -15,7 +15,9 @@ Resolution precedence (FR-COST-011):
 2. Otherwise an account-level override keyed by the event's machine.
 3. Otherwise, for what a computer's collector reports, ``subscription`` if that
    collector also reports the plan limits of the event's provider. It reads them
-   with the sign-in of the tool, which only exists for a plan (Task 82).
+   with the sign-in of the tool, which only exists for a plan (Task 82). The same
+   holds on the days that one of the owner's subscriptions covers, which reaches
+   computers whose sign-in the collector cannot read (:mod:`.subscriptions`).
 4. Otherwise the source's own mode, falling back to the default ``api_billed``.
 
 Because ``api_billed`` is also the default, a source still at ``api_billed`` is

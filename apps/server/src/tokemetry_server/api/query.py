@@ -51,6 +51,7 @@ from tokemetry_server.services import (
     rollups,
 )
 from tokemetry_server.services.ledger_lock import lock_ledger
+from tokemetry_server.services.subscriptions import list_subscriptions, monthly_price, paid
 
 router = APIRouter(prefix="/api/v1", tags=["query"])
 
@@ -482,15 +483,18 @@ async def cost(
     start, end = _default_range(date_from, date_to)
     total = await queries.total_cost(session, start, end)
     sub_value = await queries.total_subscription_value(session, start, end)
+    today = datetime.now(UTC).date()
+    entries = await list_subscriptions(session)
     monthly = settings.subscription_monthly_usd
-    days = (end - start).days + 1
+    prorated = (monthly or 0.0) * ((end - start).days + 1) / 30.0
+    if entries:
+        monthly = float(monthly_price(entries, today)) or None
+        prorated = float(sum(paid(entry, start, min(end, today)) for entry in entries))
     multiple: float | None = None
     sub_multiple: float | None = None
-    if monthly:
-        prorated = monthly * days / 30.0
-        if prorated > 0:
-            multiple = float(total) / prorated
-            sub_multiple = float(sub_value) / prorated
+    if prorated > 0:
+        multiple = float(total) / prorated
+        sub_multiple = float(sub_value) / prorated
     return CostResponse(
         start=start,
         end=end,

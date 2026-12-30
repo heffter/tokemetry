@@ -9,7 +9,7 @@ column contract).
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
@@ -156,10 +156,11 @@ async def rollups_endpoint(
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> RollupsResponse | StreamingResponse:
     """Keyset-paginated daily_rollups rows over a day range for external tooling."""
-    settings: Settings = request.app.state.settings
     try:
-        if end < start or (end - start) > timedelta(days=settings.query_max_range_days):
-            raise QueryParamError("invalid or too-wide day range")
+        # Pages of daily totals, however long the range: only raw events are
+        # bound by ``query_max_range_days``.
+        if end < start:
+            raise QueryParamError("'to' must not be before 'from'")
         page = await list_rollups(
             session, start, end, provider, model, machine, source,
             environment, billing_mode, cursor, limit,

@@ -487,9 +487,11 @@ async def _collector_stale(
 
     source_rows = (
         await session.execute(
-            select(models.Source.machine, models.Source.last_seen, models.Source.revoked).where(
-                models.Source.machine.is_not(None)
-            )
+            select(
+                models.Source.machine,
+                models.Source.last_seen,
+                or_(models.Source.revoked, models.Source.archived),
+            ).where(models.Source.machine.is_not(None))
         )
     ).all()
     newest_source: dict[str, datetime] = {}
@@ -718,7 +720,9 @@ async def evaluate_stale_sources(
     )
     scoped = filters.scoped_dimensions()
 
-    statement = select(models.Source).where(models.Source.revoked.is_(False))
+    statement = select(models.Source).where(
+        models.Source.revoked.is_(False), models.Source.archived.is_(False)
+    )
     if filters.source:
         statement = statement.where(models.Source.name.in_(filters.source))
     sources = (await session.execute(statement)).scalars().all()
@@ -793,7 +797,9 @@ async def evaluate_schema_drift(
     supported = sorted(supported_versions)
     open_drift = await _open_dq_count(session, "schema_drift")
 
-    statement = select(models.Source).where(models.Source.revoked.is_(False))
+    statement = select(models.Source).where(
+        models.Source.revoked.is_(False), models.Source.archived.is_(False)
+    )
     if filters.source:
         statement = statement.where(models.Source.name.in_(filters.source))
     sources = (await session.execute(statement)).scalars().all()

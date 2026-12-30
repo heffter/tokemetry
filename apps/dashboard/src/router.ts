@@ -31,6 +31,11 @@ export const router = createRouter({
       component: () => import('@/views/CostsView.vue'),
     },
     {
+      path: '/subscriptions',
+      name: 'subscriptions',
+      component: () => import('@/views/SubscriptionsView.vue'),
+    },
+    {
       path: '/requests',
       name: 'requests',
       component: () => import('@/views/RequestsView.vue'),

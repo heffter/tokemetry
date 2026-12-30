@@ -1,7 +1,7 @@
 # tokemetry-client: Python client for the v2 ingest API (proxy exporters).
 [project]
 name = "tokemetry-client"
-version = "0.2.1"
+version = "0.3.0"
 description = "Python client for the tokemetry v2 ingest API"
 requires-python = ">=3.12"
 dependencies = [

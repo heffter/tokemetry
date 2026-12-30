@@ -20,6 +20,7 @@ from tokemetry_server.api.v2.resources import router as _resources_router
 from tokemetry_server.api.v2.retention import router as _retention_router
 from tokemetry_server.api.v2.sessions import router as _sessions_router
 from tokemetry_server.api.v2.sources import router as _sources_router
+from tokemetry_server.api.v2.subscriptions import router as _subscriptions_router
 from tokemetry_server.api.v2.summary import router as _summary_router
 from tokemetry_server.api.v2.usage import router as _usage_router
 
@@ -27,6 +28,7 @@ router = APIRouter()
 router.include_router(_registries_router)
 router.include_router(_ingest_router)
 router.include_router(_sources_router)
+router.include_router(_subscriptions_router)
 router.include_router(_pricing_router)
 router.include_router(_usage_router)
 router.include_router(_costs_router)

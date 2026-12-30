@@ -3,6 +3,12 @@ import DocsLayout from "../layouts/DocsLayout.astro";
 ---
 
 <DocsLayout title="Changelog" description="What changed in each release of tokemetry.">
+  <h2>0.3.0</h2>
+  <p><strong>Subscriptions.</strong> A new page keeps the plans you pay, of any provider, with their price and period, so a change of plan is counted from its day on. Collectors enter the plan of a Claude or Codex sign-in and notice a change by themselves. A subscription covers the usage of all your computers, also of those whose sign-in the collector cannot read, such as a Mac. The page compares what you paid with what the usage would have cost.</p>
+  <p><strong>Costs.</strong> A table by computer shows where API spend comes from. <strong>Sources</strong> that are no longer used can be removed from the list; their usage stays.</p>
+  <p><strong>Fixed.</strong> With several hundred thousand events the pages Sessions and Report failed in the container, because its temporary folder was too small. "All" on Trends failed.</p>
+  <p><strong>To know when upgrading.</strong> <code>TOKEMETRY_SUBSCRIPTION_MONTHLY_USD</code> only counts while the page has no entry. Upgrade the server before the collectors.</p>
+
   <h2>0.2.1</h2>
   <p><strong>Faster uploads.</strong> A batch is looked up and stored at once instead of event by event, and pricing locks the database only for a moment. The first upload of a computer with a long history no longer keeps a small server busy for hours.</p>
   <p><strong>Collector.</strong> It logs its progress while it reads and sends a long history, with an estimate of the time left. It sends the plan limits first, so the history of a subscription is priced once and not twice.</p>

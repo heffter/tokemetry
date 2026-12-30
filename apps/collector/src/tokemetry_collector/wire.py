@@ -7,6 +7,7 @@ stamps it onto each row), so per-object dicts omit the machine field.
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 from tokemetry_core.models import DailyAggregate, LimitSnapshot, UsageEvent
@@ -47,7 +48,7 @@ def limit_to_wire_v2(
     they populate the dedicated ``limit_snapshots`` columns (Task 69.2) instead
     of riding in ``raw``. ``machine`` and ``source`` are per-snapshot in v2.
     """
-    return {
+    wire = {
         "schema_version": 2,
         "provider": snapshot.provider,
         "window_kind": snapshot.window_kind,
@@ -63,6 +64,29 @@ def limit_to_wire_v2(
         "resets_at": snapshot.resets_at.isoformat() if snapshot.resets_at else None,
         "provenance": str(snapshot.provenance),
     }
+    if snapshot.plan is not None:
+        wire |= {"plan": snapshot.plan, "plan_account": snapshot.plan_account}
+    return wire
+
+
+def without_plan(payload: dict[str, Any]) -> dict[str, Any] | None:
+    """A limits batch for a server before 0.3.0, which refuses unknown fields.
+
+    None when it names no plan, so that there is nothing to leave out.
+    """
+    snapshots = payload.get("snapshots")
+    if not isinstance(snapshots, list) or not any("plan" in item for item in snapshots):
+        return None
+    kept = [
+        {key: value for key, value in item.items() if key not in ("plan", "plan_account")}
+        for item in snapshots
+    ]
+    return {**payload, "snapshots": kept}
+
+
+def account_fingerprint(account: str | None) -> str | None:
+    """Tells two accounts apart without naming them."""
+    return hashlib.sha256(account.encode()).hexdigest()[:12] if account else None
 
 
 def event_to_wire(event: UsageEvent) -> dict[str, Any]:

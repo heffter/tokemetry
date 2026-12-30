@@ -245,6 +245,43 @@ export interface SourceV2 {
   health: SourceHealthV2;
 }
 
+// --- Subscriptions ---
+
+/** A paid plan and its period (SubscriptionOut). */
+export interface SubscriptionV2 {
+  id: number;
+  provider: string;
+  plan: string;
+  price_monthly_usd: string | null;
+  starts_on: string;
+  ends_on: string | null;
+  machines: string[];
+  detected: boolean;
+}
+
+export type SubscriptionInputV2 = Omit<SubscriptionV2, 'id' | 'detected'>;
+
+export interface KnownPlanV2 {
+  provider: string;
+  name: string;
+  price_monthly_usd: string | null;
+}
+
+export interface SubscriptionsResponseV2 {
+  subscriptions: SubscriptionV2[];
+  known_plans: KnownPlanV2[];
+}
+
+/** Price against value for one provider (SubscriptionValueOut). */
+export interface SubscriptionValueV2 {
+  provider: string;
+  paid_usd: string;
+  value_usd: string;
+  value_outside_usd: string;
+  multiple: number | null;
+  unpriced_plans: string[];
+}
+
 // --- Limits ---
 
 /** One limit-utilization snapshot with provenance (LimitSnapshotOut). */

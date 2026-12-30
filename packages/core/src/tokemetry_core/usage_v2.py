@@ -276,6 +276,11 @@ class LimitSnapshotV2(_FrozenModel):
     unit: str | None = None
     resets_at: datetime | None = None
     provenance: Provenance = Provenance.OFFICIAL
+    #: The plan as the provider's tool names it, such as ``default_claude_max_5x``,
+    #: and a fingerprint that tells two accounts apart. The server keeps its list
+    #: of subscriptions with them.
+    plan: str | None = Field(default=None, max_length=100)
+    plan_account: str | None = Field(default=None, max_length=100)
 
     @field_validator("ts")
     @classmethod

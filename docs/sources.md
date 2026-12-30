@@ -357,25 +357,47 @@ providers instead.
 
 Usage is either **money spent** or, with a flat subscription, shown as the
 **value** of that subscription: what the same tokens would cost at API prices.
-The two are never added together.
+The two are never added up.
 
-The server recognizes a subscription by itself: when the collector of a computer
-reports the limits of a plan, that computer's usage of the same provider counts
-as subscription. In all other cases it counts as money spent until you say
-otherwise, for example for the traffic of a gateway:
+The page **Subscriptions** keeps the plans you pay, with their price and their
+first and last day, for any provider and also several at once. What the
+collectors of your computers report for a provider on those days is covered by
+its subscription. After a change of plan there are two entries, so each month
+counts with the price it had.
 
-- For a whole computer, set this on the server, with the machine names from the
-  dashboard, and restart it (`=api_billed` says the opposite):
+Most of this happens by itself:
+
+- The collector names the plan it finds in the sign-in of Claude Code or Codex
+  and a fingerprint of the account. The server enters it with the public price, and
+  starts a new entry on the day a computer first names another plan than before. It
+  cannot know changes from the past: correct the first day, or add the earlier plan.
+- An entry covers all your computers, also those whose sign-in the collector
+  cannot read, such as a Mac. You can limit it to some.
+- After a change of an entry the earlier usage is booked again in the background,
+  except on days whose single events retention has already deleted.
+
+From the first day of your earliest entry on, the entries of a provider decide: on
+days without one, usage counts as money spent. Before that day, a computer that
+reports the limits of a plan counts as covered.
+
+Your own changes win: an entry you edited, ended or removed stays that way, and only
+a real change of plan ends the entry that was current. An entry with a plan name of
+your own is left alone more often: after such a change, look at the page and end it
+there if it is still open. Enter what you really pay, for example with tax.
+Some plans have no price of their own in the list, because they are sold at
+several; until you enter one they are left out of the sums.
+
+Two exceptions:
+
+- For a computer that must be booked otherwise, name it in
+  `TOKEMETRY_BILLING_MODE_OVERRIDES`:
 
   ```
-  TOKEMETRY_BILLING_MODE_OVERRIDES=my-laptop=subscription,my-desktop=subscription
+  TOKEMETRY_BILLING_MODE_OVERRIDES=build-server=api_billed
   ```
-
-- For one tool or app, open **Sources** in the dashboard and set its billing to
-  `subscription`. This wins over the setting for the computer.
-
-Both work for new records. For older ones, use **Pricing > Reprice a range**
-afterwards.
+- For a gateway or another source, set the billing mode on the page **Sources** to
+  `subscription`. This wins over the setting for the computer. It counts for usage
+  from then on; for older usage, use **Pricing > Reprice a range** afterwards.
 
 ## Add your own source to the collector
 

@@ -42,6 +42,10 @@ import type {
   SessionsResponseV2,
   SessionV2,
   SourceV2,
+  SubscriptionInputV2,
+  SubscriptionsResponseV2,
+  SubscriptionV2,
+  SubscriptionValueV2,
   UnknownModelReportRow,
   UnpricedReportRow,
   UsageResponseV2,
@@ -563,13 +567,54 @@ export class ApiClient {
 
   v2UpdateSource(
     id: number,
-    fields: { tokenLabel?: string; billingMode?: string }
+    fields: { tokenLabel?: string; billingMode?: string; archived?: boolean }
   ): Promise<SourceV2> {
-    const body: Record<string, string> = {};
+    const body: Record<string, string | boolean> = {};
+    if (fields.archived !== undefined) body.archived = fields.archived;
     if (fields.tokenLabel !== undefined) body.token_label = fields.tokenLabel;
     if (fields.billingMode !== undefined)
       body.billing_mode = fields.billingMode;
     return this.request<SourceV2>(`/api/v2/sources/${id}`, 'PATCH', body);
+  }
+
+  subscriptions(): Promise<SubscriptionsResponseV2> {
+    return this.request<SubscriptionsResponseV2>('/api/v2/subscriptions');
+  }
+
+  subscriptionValue(
+    from: string,
+    to: string
+  ): Promise<{ rows: SubscriptionValueV2[] }> {
+    const params = new URLSearchParams({ from, to });
+    return this.request<{ rows: SubscriptionValueV2[] }>(
+      `/api/v2/subscriptions/value?${params}`
+    );
+  }
+
+  /** Add a plan; `replaces` is the entry that it follows and ends. */
+  createSubscription(
+    input: SubscriptionInputV2,
+    replaces?: number
+  ): Promise<SubscriptionV2> {
+    return this.request<SubscriptionV2>('/api/v2/subscriptions', 'POST', {
+      ...input,
+      ...(replaces === undefined ? {} : { replaces }),
+    });
+  }
+
+  updateSubscription(
+    id: number,
+    input: SubscriptionInputV2
+  ): Promise<SubscriptionV2> {
+    return this.request<SubscriptionV2>(
+      `/api/v2/subscriptions/${id}`,
+      'PUT',
+      input
+    );
+  }
+
+  deleteSubscription(id: number): Promise<void> {
+    return this.request<void>(`/api/v2/subscriptions/${id}`, 'DELETE');
   }
 
   v2Limits(

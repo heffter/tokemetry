@@ -31,7 +31,7 @@ from tokemetry_core.registry import ProviderRegistry
 from tokemetry_core.usage_v2 import SourceType, UsageEventV2
 
 from tokemetry_server.db import models
-from tokemetry_server.services.billing_mode import SUBSCRIPTION, has_plan, resolve_billing_mode
+from tokemetry_server.services.billing_mode import SUBSCRIPTION, resolve_billing_mode
 from tokemetry_server.services.computed_costs import record_cost
 from tokemetry_server.services.price_updates import FIRST_CARD_FROM
 from tokemetry_server.services.pricing_v2 import (
@@ -39,6 +39,7 @@ from tokemetry_server.services.pricing_v2 import (
     current_pricing_version,
     resolve_rate,
 )
+from tokemetry_server.services.subscriptions import Coverage, list_subscriptions
 
 #: Quantum for summed cost amounts: one micro-unit of currency.
 _QUANTUM = Decimal("0.000001")
@@ -120,10 +121,10 @@ class CostEngineV2:
         self._session = session
         self._registry = registry if registry is not None else default_v2_pricing_registry()
         self._billing_mode_overrides: Mapping[str, str] = billing_mode_overrides or {}
-        self._plans: dict[tuple[str, str], bool] = {}
         # An engine lives for one batch, within one transaction: what it has
         # looked up holds for all of its events (Task 84).
         self._rates: dict[tuple[str, str, str, date, str | None], ResolvedRate | None] = {}
+        self._coverage: Coverage | None = None
         self._cards: tuple[object, ...] | None = None
         self._sources: dict[int, tuple[str, str] | None] = {}
         self._costs: dict[tuple[str, str], list[models.ComputedCost]] = {}
@@ -280,16 +281,16 @@ class CostEngineV2:
         )
 
     async def _is_on_plan(self, inputs: PriceInputs) -> bool:
-        """Whether a collector reported the event from a computer with a plan."""
+        """Whether a collector reported the event, and a plan covers it."""
         if inputs.source_id is None or inputs.machine is None:
             return False
         source = await self._source(inputs.source_id)
         if source is None or source[0] != str(SourceType.COLLECTOR):
             return False
-        key = (inputs.provider, inputs.machine)
-        if key not in self._plans:
-            self._plans[key] = await has_plan(self._session, *key)
-        return self._plans[key]
+        if self._coverage is None:
+            self._coverage = Coverage(self._session, await list_subscriptions(self._session))
+        day = inputs.at.astimezone(UTC).date()
+        return await self._coverage.on_plan(inputs.provider, inputs.machine, day)
 
     async def _source_billing_mode(self, source_id: int | None) -> str | None:
         """Return the ``billing_mode`` of the event's source, or None if absent."""

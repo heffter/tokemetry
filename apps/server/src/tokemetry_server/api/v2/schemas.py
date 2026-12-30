@@ -160,6 +160,9 @@ class SourceUpdateRequest(BaseModel):
     token_label: str | None = None
     billing_mode: str | None = None
     revoked: bool | None = None
+    #: ``true`` takes the source off the list; its usage stays, and it comes back
+    #: when it reports again.
+    archived: bool | None = None
 
 
 class RepriceRequest(BaseModel):

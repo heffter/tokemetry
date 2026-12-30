@@ -14,6 +14,7 @@ const links = [
   { to: '/trends', label: 'Trends', section: 'Usage' },
   { to: '/breakdowns', label: 'Breakdowns', section: 'Usage' },
   { to: '/costs', label: 'Costs', section: 'Costs' },
+  { to: '/subscriptions', label: 'Subscriptions', section: 'Costs' },
   { to: '/requests', label: 'Requests', section: 'Requests' },
   { to: '/sessions', label: 'Sessions', section: 'Sessions' },
   { to: '/blocks', label: 'Blocks', section: 'Limits' },

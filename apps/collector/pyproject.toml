@@ -1,7 +1,7 @@
 # tokemetry-collector: per-machine usage collector daemon.
 [project]
 name = "tokemetry-collector"
-version = "0.2.1"
+version = "0.3.0"
 description = "tokemetry per-machine usage collector daemon"
 requires-python = ">=3.12"
 dependencies = [

@@ -72,6 +72,11 @@ check() {
 
     [[ -n "$(docker exec "${NAME}" sh -c "ls ${backups}/tokemetry-*.db")" ]] || fail "no backup was written"
 
+    # A large sort, as in the list of sessions, needs more room than /tmp has.
+    docker exec "${NAME}" python -c "import sqlite3
+sqlite3.connect('/data/tokemetry.db').execute('create temp table big as with recursive n(i) as (select 1 union all select i + 1 from n where i < 500000) select hex(randomblob(40)) h from n order by h')" ||
+        fail "no room for the temporary files of a large query"
+
     # Without a token nothing of a body is taken, and no token ends up in the log.
     head -c 20000000 /dev/zero | curl -s -X POST -T - \
         -H 'Transfer-Encoding: chunked' "${BASE}/api/v1/ingest/events" >/dev/null || true
@@ -92,7 +97,7 @@ docker run --rm --user 0:0 --entrypoint chown \
     -v "${NAME}-data:/data:nocopy" -v "${NAME}-backups:/backups:nocopy" \
     "${IMAGE}" "${OWNER}" /data /backups
 
-docker run -d --name "${NAME}" --user "${OWNER}" --read-only --tmpfs /tmp \
+docker run -d --name "${NAME}" --user "${OWNER}" --read-only --tmpfs /tmp:size=16m \
     --cap-drop ALL --security-opt no-new-privileges:true \
     --memory 768m --pids-limit 200 \
     --health-interval 2s \

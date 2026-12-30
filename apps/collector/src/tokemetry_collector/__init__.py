@@ -7,4 +7,4 @@ and uploads batches to the tokemetry server. Designed to run as a Windows
 Scheduled Task, systemd unit, or launchd agent.
 """
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"

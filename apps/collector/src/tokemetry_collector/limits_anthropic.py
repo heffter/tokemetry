@@ -23,6 +23,8 @@ from loguru import logger
 from tokemetry_core.interfaces import LimitsSource, LimitsUnavailableError
 from tokemetry_core.models import LimitSnapshot, Provenance
 
+from tokemetry_collector.wire import account_fingerprint
+
 #: Base URL of the Anthropic API.
 ANTHROPIC_API_BASE = "https://api.anthropic.com"
 
@@ -51,6 +53,26 @@ def read_oauth_token(claude_home: Path) -> str | None:
     except (OSError, ValueError):
         return None
     return _find_access_token(data)
+
+
+def read_plan(claude_home: Path) -> tuple[str | None, str | None]:
+    """The plan and the account of the sign-in, as Claude Code notes them.
+
+    ``rateLimitTier`` tells the sizes of the Max plan apart, for which
+    ``subscriptionType`` only says ``max``.
+    """
+    try:
+        data = json.loads((claude_home / ".credentials.json").read_text(encoding="utf-8"))
+        login = data["claudeAiOauth"]
+        kind, tier = login.get("subscriptionType"), login.get("rateLimitTier")
+        account = login.get("accountUuid")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None, None
+    plan = tier if kind == "max" and isinstance(tier, str) and "max" in tier else kind
+    return (
+        plan if isinstance(plan, str) and plan else None,
+        account_fingerprint(account) if isinstance(account, str) else None,
+    )
 
 
 def _find_access_token(node: Any) -> str | None:
@@ -151,6 +173,7 @@ class AnthropicOAuthLimitsSource(LimitsSource):
     def _to_snapshots(self, payload: dict[str, Any]) -> list[LimitSnapshot]:
         """Map an OAuth usage payload into normalized limit snapshots."""
         now = datetime.now(UTC)
+        plan, account = read_plan(self._claude_home)
         snapshots: list[LimitSnapshot] = []
         for key in _WINDOW_KEYS:
             window = payload.get(key)
@@ -168,6 +191,8 @@ class AnthropicOAuthLimitsSource(LimitsSource):
                     utilization_pct=float(utilization),
                     resets_at=_parse_reset(window.get("resets_at")),
                     provenance=Provenance.OFFICIAL,
+                    plan=plan,
+                    plan_account=account,
                     raw=window,
                 )
             )

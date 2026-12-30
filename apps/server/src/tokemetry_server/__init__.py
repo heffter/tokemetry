@@ -6,4 +6,4 @@ cost/block/burn-rate analytics, evaluates alert rules, and exposes the full
 REST + WebSocket API consumed by the dashboard and third-party clients.
 """
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"

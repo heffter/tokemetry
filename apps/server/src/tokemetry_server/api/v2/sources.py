@@ -75,14 +75,15 @@ async def list_sources(
     request: Request,
     source_type: str | None = Query(default=None, alias="type"),
     stale: bool | None = Query(default=None),
+    archived: bool = Query(default=False),
     session: AsyncSession = Depends(get_session, scope="function"),
     _: Principal = Depends(require_scopes(QUERY_READ)),
 ) -> list[SourceOut]:
-    """List sources with health, filterable by type and staleness."""
+    """List sources with health; the ones put away only on request."""
     settings: Settings = request.app.state.settings
     health_service = _health_service(settings, session)
 
-    stmt = select(models.Source)
+    stmt = select(models.Source).where(models.Source.archived.is_(archived))
     if source_type is not None:
         stmt = stmt.where(models.Source.type == source_type)
     stmt = stmt.order_by(models.Source.id)
@@ -121,6 +122,8 @@ async def update_source(
         source.billing_mode = payload.billing_mode
     if payload.revoked is not None:
         source.revoked = payload.revoked
+    if payload.archived is not None:
+        source.archived = payload.archived
 
     settings: Settings = request.app.state.settings
     health = _health_service(settings, session).health(source)

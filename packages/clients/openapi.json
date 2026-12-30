@@ -2055,6 +2055,38 @@
         "title": "IngestResult",
         "type": "object"
       },
+      "KnownPlanOut": {
+        "description": "A plan to choose from, with its public price if it has one.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_monthly_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Monthly Usd"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "name",
+          "price_monthly_usd"
+        ],
+        "title": "KnownPlanOut",
+        "type": "object"
+      },
       "LimitForecastOut": {
         "additionalProperties": false,
         "description": "An exhaustion forecast for one limit stream with confidence (FR-LIMIT-008).",
@@ -2434,6 +2466,32 @@
             ],
             "default": null,
             "title": "Organization"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Plan"
+          },
+          "plan_account": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Plan Account"
           },
           "provenance": {
             "$ref": "#/components/schemas/Provenance",
@@ -2888,6 +2946,84 @@
           "total_tokens"
         ],
         "title": "ModelUsageLiveOut",
+        "type": "object"
+      },
+      "NewSubscription": {
+        "additionalProperties": false,
+        "description": "A new entry, which can take the place of another.",
+        "properties": {
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "machines": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Machines",
+            "type": "array"
+          },
+          "plan": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Plan",
+            "type": "string"
+          },
+          "price_monthly_usd": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Monthly Usd"
+          },
+          "provider": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Provider",
+            "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "plan",
+          "starts_on"
+        ],
+        "title": "NewSubscription",
         "type": "object"
       },
       "OverviewOut": {
@@ -5262,6 +5398,17 @@
         "additionalProperties": false,
         "description": "Mutable source fields; event identity is fixed.\n\n``revoked: false`` undoes ``POST /sources/{id}/revoke``.",
         "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
           "billing_mode": {
             "anyOf": [
               {
@@ -5297,6 +5444,248 @@
           }
         },
         "title": "SourceUpdateRequest",
+        "type": "object"
+      },
+      "SubscriptionIn": {
+        "additionalProperties": false,
+        "description": "A subscription as the owner enters it.",
+        "properties": {
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "machines": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Machines",
+            "type": "array"
+          },
+          "plan": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Plan",
+            "type": "string"
+          },
+          "price_monthly_usd": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Monthly Usd"
+          },
+          "provider": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Provider",
+            "type": "string"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "plan",
+          "starts_on"
+        ],
+        "title": "SubscriptionIn",
+        "type": "object"
+      },
+      "SubscriptionOut": {
+        "description": "A stored subscription.",
+        "properties": {
+          "detected": {
+            "title": "Detected",
+            "type": "boolean"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "machines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Machines",
+            "type": "array"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          },
+          "price_monthly_usd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Monthly Usd"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "starts_on": {
+            "format": "date",
+            "title": "Starts On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "plan",
+          "price_monthly_usd",
+          "starts_on",
+          "ends_on",
+          "machines",
+          "detected"
+        ],
+        "title": "SubscriptionOut",
+        "type": "object"
+      },
+      "SubscriptionValueOut": {
+        "description": "Price against value for one provider.",
+        "properties": {
+          "multiple": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiple"
+          },
+          "paid_usd": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Paid Usd",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "unpriced_plans": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unpriced Plans",
+            "type": "array"
+          },
+          "value_outside_usd": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Value Outside Usd",
+            "type": "string"
+          },
+          "value_usd": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Value Usd",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "paid_usd",
+          "value_usd",
+          "value_outside_usd",
+          "multiple",
+          "unpriced_plans"
+        ],
+        "title": "SubscriptionValueOut",
+        "type": "object"
+      },
+      "SubscriptionValueResponse": {
+        "description": "Price against value over a range.",
+        "properties": {
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionValueOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "rows"
+        ],
+        "title": "SubscriptionValueResponse",
+        "type": "object"
+      },
+      "SubscriptionsResponse": {
+        "description": "All subscriptions, and the plans that are known by name.",
+        "properties": {
+          "known_plans": {
+            "items": {
+              "$ref": "#/components/schemas/KnownPlanOut"
+            },
+            "title": "Known Plans",
+            "type": "array"
+          },
+          "subscriptions": {
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionOut"
+            },
+            "title": "Subscriptions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "subscriptions",
+          "known_plans"
+        ],
+        "title": "SubscriptionsResponse",
         "type": "object"
       },
       "SummaryNow": {
@@ -6940,7 +7329,7 @@
     "description": "Two API versions coexist during the provider-neutral migration (FR-INGEST-011/014). **v1** (`/api/v1/*`) is the stable collector surface and stays wire-compatible for the whole program. **v2** (`/api/v2/*`) is the provider-neutral surface: batch ingest (`/ingest/events|limits|aggregates`), pre-flight `validate`, the published usage-event JSON schema (`/schemas/usage-event`), and read-only registries. Version is selected by URL path (there is no content negotiation); clients pin a major version and a bearer token, and every response carries an `X-Request-ID`.",
     "summary": "Self-hosted multi-machine AI token usage tracking",
     "title": "tokemetry",
-    "version": "0.2.1"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -11693,7 +12082,7 @@
     },
     "/api/v2/sources": {
       "get": {
-        "description": "List sources with health, filterable by type and staleness.",
+        "description": "List sources with health; the ones put away only on request.",
         "operationId": "list_sources_api_v2_sources_get",
         "parameters": [
           {
@@ -11726,6 +12115,16 @@
                 }
               ],
               "title": "Stale"
+            }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
             }
           }
         ],
@@ -11869,6 +12268,234 @@
         "summary": "Revoke Source",
         "tags": [
           "sources"
+        ]
+      }
+    },
+    "/api/v2/subscriptions": {
+      "get": {
+        "description": "List the subscriptions and the known plans.",
+        "operationId": "read_subscriptions_api_v2_subscriptions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Subscriptions",
+        "tags": [
+          "subscriptions"
+        ]
+      },
+      "post": {
+        "description": "Add a subscription, or the plan that follows another one.",
+        "operationId": "create_subscription_api_v2_subscriptions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSubscription"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Subscription",
+        "tags": [
+          "subscriptions"
+        ]
+      }
+    },
+    "/api/v2/subscriptions/value": {
+      "get": {
+        "description": "What the subscriptions cost in a range, and what their usage was worth.",
+        "operationId": "read_value_api_v2_subscriptions_value_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionValueResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Value",
+        "tags": [
+          "subscriptions"
+        ]
+      }
+    },
+    "/api/v2/subscriptions/{subscription_id}": {
+      "delete": {
+        "description": "Remove a subscription; one that was detected does not come back.",
+        "operationId": "delete_subscription_api_v2_subscriptions__subscription_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Subscription",
+        "tags": [
+          "subscriptions"
+        ]
+      },
+      "put": {
+        "description": "Change a subscription; a detected one belongs to the owner from now on.",
+        "operationId": "replace_subscription_api_v2_subscriptions__subscription_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Subscription",
+        "tags": [
+          "subscriptions"
         ]
       }
     },

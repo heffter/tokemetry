@@ -16,6 +16,7 @@ this one module so drift is a one-file fix (R-008 pattern).
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 from datetime import UTC, datetime
@@ -26,6 +27,8 @@ import httpx
 from loguru import logger
 from tokemetry_core.interfaces import LimitsSource, LimitsUnavailableError
 from tokemetry_core.models import LimitSnapshot, Provenance
+
+from tokemetry_collector.wire import account_fingerprint
 
 #: Base URL of the Codex/ChatGPT backend the CLI talks to.
 CODEX_API_BASE = "https://chatgpt.com/backend-api"
@@ -62,6 +65,24 @@ def read_codex_auth(codex_home: Path) -> tuple[str, str | None] | None:
         return None
     account = _find_first(data, ("account_id", "accountId", "account"))
     return token, account
+
+
+def read_plan(codex_home: Path) -> str | None:
+    """The plan named in the id token of the sign-in, such as ``plus``.
+
+    The token is only read, not trusted: nothing is granted because of it.
+    """
+    try:
+        data = json.loads((codex_home / "auth.json").read_text(encoding="utf-8"))
+        token = _find_first(data, ("id_token",))
+        if token is None:
+            return None
+        body = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        plan = claims["https://api.openai.com/auth"]["chatgpt_plan_type"]
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+    return plan if isinstance(plan, str) and plan else None
 
 
 def _find_first(node: Any, keys: tuple[str, ...]) -> str | None:
@@ -170,6 +191,7 @@ class OpenAICodexLimitsSource(LimitsSource):
         if not isinstance(windows, dict):
             raise LimitsUnavailableError("no rate_limits in response")
         now = datetime.now(UTC)
+        plan = read_plan(self._codex_home)
         snapshots: list[LimitSnapshot] = []
         for key in _WINDOW_KEYS:
             window = windows.get(key)
@@ -190,6 +212,8 @@ class OpenAICodexLimitsSource(LimitsSource):
                     resets_at=_parse_reset(window.get("resets_at")),
                     provenance=Provenance.OFFICIAL,
                     account=account,
+                    plan=plan,
+                    plan_account=account_fingerprint(account) if plan else None,
                     raw=dict(window),
                 )
             )

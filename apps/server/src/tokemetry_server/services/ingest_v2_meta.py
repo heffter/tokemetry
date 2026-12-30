@@ -34,6 +34,7 @@ from tokemetry_server.db.upsert import daily_rollups_upsert
 from tokemetry_server.services.billing_mode import has_plan, settle_plan_usage
 from tokemetry_server.services.ledger_lock import lock_ledger
 from tokemetry_server.services.sources import SourceRegistryService
+from tokemetry_server.services.subscriptions import observe_plan
 
 
 class MetaIngestV2Service:
@@ -99,6 +100,16 @@ class MetaIngestV2Service:
         for provider, machine in new_plans:
             if await has_plan(self._session, provider, machine):
                 await settle_plan_usage(self._session, provider, machine)
+        named = {
+            (snapshot.ts, snapshot.provider, snapshot.plan, snapshot.plan_account or "",
+             snapshot.machine or "")
+            for snapshot in snapshots
+            if snapshot.plan and str(snapshot.provenance) == str(Provenance.OFFICIAL)
+        }
+        for ts, provider, plan, account, computer in sorted(named):
+            await observe_plan(
+                self._session, provider, plan, account or None, computer, ts, datetime.now(UTC)
+            )
         batch_id = self._record_batch(
             len(rows), token_label=token_label, request_id=request_id, source_id=source_id
         )

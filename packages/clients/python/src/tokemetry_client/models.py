@@ -652,6 +652,28 @@ class IngestResult(BaseModel):
     duplicates_merged: Annotated[int | None, Field(title='Duplicates Merged')] = 0
 
 
+class PriceMonthlyUsd(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: Annotated[
+        str,
+        Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Price Monthly Usd'),
+    ]
+
+
+class KnownPlanOut(BaseModel):
+    """
+    A plan to choose from, with its public price if it has one.
+    """
+
+    name: Annotated[str, Field(title='Name')]
+    price_monthly_usd: Annotated[
+        PriceMonthlyUsd | None, Field(title='Price Monthly Usd')
+    ]
+    provider: Annotated[str, Field(title='Provider')]
+
+
 class LimitOut(BaseModel):
     """
     Current or historical limit utilization.
@@ -717,6 +739,14 @@ class LimitSnapshotOut(BaseModel):
 
 class LimitAmount1(RootModel[float]):
     root: Annotated[float, Field(ge=0.0, title='Limit Amount')] = None
+
+
+class Plan(RootModel[str]):
+    root: Annotated[str, Field(max_length=100, title='Plan')] = None
+
+
+class PlanAccount(RootModel[str]):
+    root: Annotated[str, Field(max_length=100, title='Plan Account')] = None
 
 
 class Remaining1(RootModel[float]):
@@ -830,6 +860,41 @@ class ModelUsageLiveOut(BaseModel):
     )
     native_model: Annotated[str, Field(title='Native Model')]
     total_tokens: Annotated[int, Field(title='Total Tokens')]
+
+
+class PriceMonthlyUsd1(RootModel[float]):
+    root: Annotated[float, Field(ge=0.0, le=100000.0, title='Price Monthly Usd')]
+
+
+class PriceMonthlyUsd2(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: Annotated[
+        str,
+        Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Price Monthly Usd'),
+    ]
+
+
+class NewSubscription(BaseModel):
+    """
+    A new entry, which can take the place of another.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    ends_on: Annotated[date_aliased | None, Field(title='Ends On')] = None
+    machines: Annotated[list[str] | None, Field(max_length=200, title='Machines')] = (
+        None
+    )
+    plan: Annotated[str, Field(max_length=100, min_length=1, title='Plan')]
+    price_monthly_usd: Annotated[
+        PriceMonthlyUsd1 | PriceMonthlyUsd2 | None, Field(title='Price Monthly Usd')
+    ] = None
+    provider: Annotated[str, Field(max_length=50, min_length=1, title='Provider')]
+    replaces: Annotated[int | None, Field(title='Replaces')] = None
+    starts_on: Annotated[date_aliased, Field(title='Starts On')]
 
 
 class OverviewOut(BaseModel):
@@ -1636,9 +1701,103 @@ class SourceUpdateRequest(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
+    archived: Annotated[bool | None, Field(title='Archived')] = None
     billing_mode: Annotated[str | None, Field(title='Billing Mode')] = None
     revoked: Annotated[bool | None, Field(title='Revoked')] = None
     token_label: Annotated[str | None, Field(title='Token Label')] = None
+
+
+class PriceMonthlyUsd3(RootModel[float]):
+    root: Annotated[float, Field(ge=0.0, le=100000.0, title='Price Monthly Usd')]
+
+
+class PriceMonthlyUsd4(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: Annotated[
+        str,
+        Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Price Monthly Usd'),
+    ]
+
+
+class SubscriptionIn(BaseModel):
+    """
+    A subscription as the owner enters it.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    ends_on: Annotated[date_aliased | None, Field(title='Ends On')] = None
+    machines: Annotated[list[str] | None, Field(max_length=200, title='Machines')] = (
+        None
+    )
+    plan: Annotated[str, Field(max_length=100, min_length=1, title='Plan')]
+    price_monthly_usd: Annotated[
+        PriceMonthlyUsd3 | PriceMonthlyUsd4 | None, Field(title='Price Monthly Usd')
+    ] = None
+    provider: Annotated[str, Field(max_length=50, min_length=1, title='Provider')]
+    starts_on: Annotated[date_aliased, Field(title='Starts On')]
+
+
+class SubscriptionOut(BaseModel):
+    """
+    A stored subscription.
+    """
+
+    detected: Annotated[bool, Field(title='Detected')]
+    ends_on: Annotated[date_aliased | None, Field(title='Ends On')]
+    id: Annotated[int, Field(title='Id')]
+    machines: Annotated[list[str], Field(title='Machines')]
+    plan: Annotated[str, Field(title='Plan')]
+    price_monthly_usd: Annotated[
+        PriceMonthlyUsd4 | None, Field(title='Price Monthly Usd')
+    ]
+    provider: Annotated[str, Field(title='Provider')]
+    starts_on: Annotated[date_aliased, Field(title='Starts On')]
+
+
+class SubscriptionValueOut(BaseModel):
+    """
+    Price against value for one provider.
+    """
+
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    multiple: Annotated[float | None, Field(title='Multiple')]
+    paid_usd: Annotated[
+        str, Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Paid Usd')
+    ]
+    provider: Annotated[str, Field(title='Provider')]
+    unpriced_plans: Annotated[list[str], Field(title='Unpriced Plans')]
+    value_outside_usd: Annotated[
+        str,
+        Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Value Outside Usd'),
+    ]
+    value_usd: Annotated[
+        str, Field(pattern='^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$', title='Value Usd')
+    ]
+
+
+class SubscriptionValueResponse(BaseModel):
+    """
+    Price against value over a range.
+    """
+
+    end: Annotated[date_aliased, Field(title='End')]
+    rows: Annotated[list[SubscriptionValueOut], Field(title='Rows')]
+    start: Annotated[date_aliased, Field(title='Start')]
+
+
+class SubscriptionsResponse(BaseModel):
+    """
+    All subscriptions, and the plans that are known by name.
+    """
+
+    known_plans: Annotated[list[KnownPlanOut], Field(title='Known Plans')]
+    subscriptions: Annotated[list[SubscriptionOut], Field(title='Subscriptions')]
 
 
 class SyncResult(BaseModel):
@@ -2465,6 +2624,8 @@ class LimitSnapshotV2(BaseModel):
     limit_amount: Annotated[LimitAmount1 | None, Field(title='Limit Amount')] = None
     machine: Annotated[str | None, Field(title='Machine')] = None
     organization: Annotated[str | None, Field(title='Organization')] = None
+    plan: Annotated[Plan | None, Field(title='Plan')] = None
+    plan_account: Annotated[PlanAccount | None, Field(title='Plan Account')] = None
     provenance: Annotated[Provenance | None, Field(validate_default=True)] = cast(
         'Provenance | None', 'official'
     )

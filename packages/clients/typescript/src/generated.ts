@@ -1356,7 +1356,7 @@ export interface paths {
         };
         /**
          * List Sources
-         * @description List sources with health, filterable by type and staleness.
+         * @description List sources with health; the ones put away only on request.
          */
         get: operations["list_sources_api_v2_sources_get"];
         put?: never;
@@ -1402,6 +1402,74 @@ export interface paths {
          */
         post: operations["revoke_source_api_v2_sources__source_id__revoke_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Subscriptions
+         * @description List the subscriptions and the known plans.
+         */
+        get: operations["read_subscriptions_api_v2_subscriptions_get"];
+        put?: never;
+        /**
+         * Create Subscription
+         * @description Add a subscription, or the plan that follows another one.
+         */
+        post: operations["create_subscription_api_v2_subscriptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/subscriptions/value": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Value
+         * @description What the subscriptions cost in a range, and what their usage was worth.
+         */
+        get: operations["read_value_api_v2_subscriptions_value_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/subscriptions/{subscription_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace Subscription
+         * @description Change a subscription; a detected one belongs to the owner from now on.
+         */
+        put: operations["replace_subscription_api_v2_subscriptions__subscription_id__put"];
+        post?: never;
+        /**
+         * Delete Subscription
+         * @description Remove a subscription; one that was detected does not come back.
+         */
+        delete: operations["delete_subscription_api_v2_subscriptions__subscription_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2237,6 +2305,18 @@ export interface components {
             duplicates_merged: number;
         };
         /**
+         * KnownPlanOut
+         * @description A plan to choose from, with its public price if it has one.
+         */
+        KnownPlanOut: {
+            /** Name */
+            name: string;
+            /** Price Monthly Usd */
+            price_monthly_usd: string | null;
+            /** Provider */
+            provider: string;
+        };
+        /**
          * LimitForecastOut
          * @description An exhaustion forecast for one limit stream with confidence (FR-LIMIT-008).
          */
@@ -2389,6 +2469,16 @@ export interface components {
              * @default null
              */
             organization: string | null;
+            /**
+             * Plan
+             * @default null
+             */
+            plan: string | null;
+            /**
+             * Plan Account
+             * @default null
+             */
+            plan_account: string | null;
             /** @default official */
             provenance: components["schemas"]["Provenance"];
             /** Provider */
@@ -2556,6 +2646,29 @@ export interface components {
             native_model: string;
             /** Total Tokens */
             total_tokens: number;
+        };
+        /**
+         * NewSubscription
+         * @description A new entry, which can take the place of another.
+         */
+        NewSubscription: {
+            /** Ends On */
+            ends_on?: string | null;
+            /** Machines */
+            machines?: string[];
+            /** Plan */
+            plan: string;
+            /** Price Monthly Usd */
+            price_monthly_usd?: number | string | null;
+            /** Provider */
+            provider: string;
+            /** Replaces */
+            replaces?: number | null;
+            /**
+             * Starts On
+             * Format: date
+             */
+            starts_on: string;
         };
         /**
          * OverviewOut
@@ -3455,12 +3568,106 @@ export interface components {
          *     ``revoked: false`` undoes ``POST /sources/{id}/revoke``.
          */
         SourceUpdateRequest: {
+            /** Archived */
+            archived?: boolean | null;
             /** Billing Mode */
             billing_mode?: string | null;
             /** Revoked */
             revoked?: boolean | null;
             /** Token Label */
             token_label?: string | null;
+        };
+        /**
+         * SubscriptionIn
+         * @description A subscription as the owner enters it.
+         */
+        SubscriptionIn: {
+            /** Ends On */
+            ends_on?: string | null;
+            /** Machines */
+            machines?: string[];
+            /** Plan */
+            plan: string;
+            /** Price Monthly Usd */
+            price_monthly_usd?: number | string | null;
+            /** Provider */
+            provider: string;
+            /**
+             * Starts On
+             * Format: date
+             */
+            starts_on: string;
+        };
+        /**
+         * SubscriptionOut
+         * @description A stored subscription.
+         */
+        SubscriptionOut: {
+            /** Detected */
+            detected: boolean;
+            /** Ends On */
+            ends_on: string | null;
+            /** Id */
+            id: number;
+            /** Machines */
+            machines: string[];
+            /** Plan */
+            plan: string;
+            /** Price Monthly Usd */
+            price_monthly_usd: string | null;
+            /** Provider */
+            provider: string;
+            /**
+             * Starts On
+             * Format: date
+             */
+            starts_on: string;
+        };
+        /**
+         * SubscriptionValueOut
+         * @description Price against value for one provider.
+         */
+        SubscriptionValueOut: {
+            /** Multiple */
+            multiple: number | null;
+            /** Paid Usd */
+            paid_usd: string;
+            /** Provider */
+            provider: string;
+            /** Unpriced Plans */
+            unpriced_plans: string[];
+            /** Value Outside Usd */
+            value_outside_usd: string;
+            /** Value Usd */
+            value_usd: string;
+        };
+        /**
+         * SubscriptionValueResponse
+         * @description Price against value over a range.
+         */
+        SubscriptionValueResponse: {
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Rows */
+            rows: components["schemas"]["SubscriptionValueOut"][];
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
+        /**
+         * SubscriptionsResponse
+         * @description All subscriptions, and the plans that are known by name.
+         */
+        SubscriptionsResponse: {
+            /** Known Plans */
+            known_plans: components["schemas"]["KnownPlanOut"][];
+            /** Subscriptions */
+            subscriptions: components["schemas"]["SubscriptionOut"][];
         };
         /**
          * SummaryNow
@@ -6190,6 +6397,7 @@ export interface operations {
             query?: {
                 type?: string | null;
                 stale?: boolean | null;
+                archived?: boolean;
             };
             header?: never;
             path?: never;
@@ -6271,6 +6479,155 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SourceOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_subscriptions_api_v2_subscriptions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionsResponse"];
+                };
+            };
+        };
+    };
+    create_subscription_api_v2_subscriptions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSubscription"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_value_api_v2_subscriptions_value_get: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionValueResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_subscription_api_v2_subscriptions__subscription_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subscription_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_subscription_api_v2_subscriptions__subscription_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subscription_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
