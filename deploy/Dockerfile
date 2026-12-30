@@ -9,7 +9,7 @@
 
 # --- Stage 1: build the dashboard SPA ---
 # Its output is the same for every platform, so build it on the native one.
-FROM --platform=$BUILDPLATFORM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS dashboard
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS dashboard
 WORKDIR /build
 COPY apps/dashboard/package.json apps/dashboard/package-lock.json ./
 # Exactly the versions and checksums of the lock file, without running code of
